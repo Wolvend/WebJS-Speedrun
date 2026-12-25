@@ -8,7 +8,7 @@
 <header class="top">
   <div class="brand"><span class="mark" aria-hidden="true">◆</span><div><strong>Speedrun Maker</strong><small>SCENE EDITOR</small></div></div>
   <div class="file"><span class="dot"></span><span id="project-name">Floodgate</span><span class="slash">/</span><span id="revision">Loading</span></div>
-  <nav aria-label="Project actions"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="export-project">Project JSON</button><button class="accent" id="export-guides">Export guides</button></nav>
+  <nav aria-label="Project actions"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="ai-open">AI view</button><button id="export-project">Project JSON</button><button class="accent" id="export-guides">Export guides</button></nav>
 </header>
 <main class="workspace">
   <aside class="library" aria-label="Model library">
@@ -22,7 +22,7 @@
     <div id="view"></div>
     <div class="viewport-top">
       <div class="modes" aria-label="Camera views"><button data-view="overlook" aria-pressed="true">Overlook</button><button data-view="street" aria-pressed="false">Street</button><button data-view="top" aria-pressed="false">Top</button></div>
-      <div class="modes"><button id="grid" aria-pressed="true">Grid</button><button id="frame">Frame <kbd>F</kbd></button></div>
+      <div class="modes"><select id="quality" aria-label="Viewport quality"><option value="auto">Auto</option><option value="eco">Eco</option><option value="high">High</option></select><button id="grid" aria-pressed="true">Grid</button><button id="frame">Frame <kbd>F</kbd></button></div>
     </div>
     <div id="placement" class="toast" hidden></div>
     <div class="viewport-bottom"><span id="counts" class="tag">Loading scene</span><span class="tag controls">Drag orbit · Shift pan · Scroll zoom</span></div>
@@ -47,5 +47,19 @@
     <div class="pane-foot" id="status" role="status">Connecting to Rust scene engine…</div>
   </aside>
 </main>
+<dialog id="ai-panel" aria-labelledby="ai-title">
+  <div class="pane-head"><h2 id="ai-title">AI view</h2><button id="ai-close" aria-label="Close AI view">Close</button></div>
+  <div class="ai-tools">
+    <select id="scope" aria-label="Preview scope"><option value="scene">Whole scene</option><option value="object">Selection</option></select>
+    <select id="angle" aria-label="Preview angle"><option value="iso">Isometric</option><option value="front">Front</option><option value="top">Top</option></select>
+    <label><input type="checkbox" id="lighting"> Lighting</label>
+  </div>
+  <img id="ai-image" alt="Rust construction preview" width="320" height="208" hidden>
+  <div id="ai-info" role="status"></div>
+  <div id="ai-targets" aria-label="Visible objects"></div>
+  <label for="brief">Edit request</label>
+  <textarea id="brief" rows="3" maxlength="800" placeholder="Move the ferry closer to the pier. Keep the bridge clear."></textarea>
+  <div class="pane-head"><button id="ai-refresh">Refresh</button><button id="ai-copy" class="accent">Copy AI brief</button></div>
+</dialog>
 <script src="/vendor/three.min.js"></script><script src="/app.js"></script>
 </body></html>

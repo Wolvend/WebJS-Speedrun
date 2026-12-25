@@ -455,6 +455,26 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
                     json_response(req,200,json!({"reload":true}));
                 }
             },
+            "/api/thumbnail"=>{
+                let id=library::param(req.url(),"id");
+                match vision::thumbnail(&id){
+                    Ok(bytes)=>respond(req,200,"image/jpeg",bytes),
+                    Err(_)=>json_response(req,404,json!({"error":"Unknown prefab"})),
+                }
+            }
+            "/api/preview"=>{
+                let param=|key|library::param(req.url(),key);
+                let id=param("id");
+                let result=(||->Result<Value>{
+                    state.check_revision(param("revision").parse().map_err(|_|"Expected revision")?)?;
+                    let view=serde_json::from_value(json!(param("view"))).map_err(|_|"Invalid view")?;
+                    vision::scene(&state.project,(!id.is_empty()).then_some(id.as_str()),view,param("lighting")=="true",json!({"revision":state.project.revision}))
+                })();
+                match result {
+                    Ok(data)=>json_response(req,200,data),
+                    Err(error)=>json_response(req,422,json!({"error":error})),
+                }
+            }
             "/api/catalog"=>{
                 let rows:Vec<_>=catalog().iter().map(|p|{
                     let (lo,hi)=bounds(&Object::new("preview",&p.id,[0.;3])).unwrap();

@@ -258,3 +258,13 @@ pub fn sheet(project: &Project, data: Value) -> Result<Value> {
     }
     encode(data, &image, width as u16, 112)
 }
+
+pub fn thumbnail(id: &str) -> Result<Vec<u8>> {
+    let object = Object::new("thumbnail", id, [0.; 3]);
+    let (image, _) = render(&[&object], true, View::Iso, 112, 112)?;
+    let mut bytes = Vec::new();
+    jpeg_encoder::Encoder::new(&mut bytes, 80)
+        .encode(&image, 112, 112, jpeg_encoder::ColorType::Rgb)
+        .map_err(|_| "Thumbnail encoding failed")?;
+    Ok(bytes)
+}

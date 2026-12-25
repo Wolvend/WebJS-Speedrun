@@ -12,7 +12,31 @@ const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:tru
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure=1.08;
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
+let quality=localStorage.getItem('maker-quality')||'auto';
+if(!['auto','high','eco'].includes(quality))quality='auto';
+$('quality').value=quality;
+let settleTimer;
+function resolution(moving=false){
+  const cap=quality==='high'?2:quality==='eco'?0.8:moving?0.75:1.4;
+  const ratio=Math.min(devicePixelRatio,cap);
+  if(renderer.getPixelRatio()!==ratio){
+    renderer.setPixelRatio(ratio);
+    invalidate();
+  }
+}
+function navigating(){
+  if(quality!=='auto')return;
+  resolution(true);
+  clearTimeout(settleTimer);
+  settleTimer=setTimeout(()=>resolution(),180);
+}
+$('quality').onchange=()=>{
+  quality=$('quality').value;
+  localStorage.setItem('maker-quality',quality);
+  resolution();
+};
+view.addEventListener('pointermove',e=>{if(e.buttons)navigating();});
+view.addEventListener('wheel',navigating,{passive:true});
 view.append(renderer.domElement);
 const cameraRay=new THREE.Raycaster();
 const groundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
@@ -54,10 +78,12 @@ function invalidate(){
   if(!queuedFrame) queuedFrame=requestAnimationFrame(()=>{queuedFrame=0;render();});
 }
 function resize(){
+  resolution();
   const w=view.clientWidth,h=view.clientHeight;
   if(w&&h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();invalidate();}
 }
 function showCounts(){
+  if($('ai-panel').open)refreshPreview();
   $('revision').textContent='Revision '+revision;
   $('project-name').textContent=stats.project??'Scene';
   $('counts').textContent=(stats.objects??0).toLocaleString()+' objects · '+(stats.instances??0).toLocaleString()+' instances · '+(stats.batches??0)+' draw batches';
@@ -161,17 +187,39 @@ function button(text,name,fn){
   const b=document.createElement('button');b.type='button';b.className=name;b.textContent=text;
   b.addEventListener('click',fn);return b;
 }
-function renderLibrary(){
+let searchVersion=0;
+const thumbnails=new Map();
+async function renderLibrary(){
+  const version=++searchVersion;
   const q=$('library-search').value.trim().toLowerCase();
-  const rows=catalog.filter(m=>(category==='All'||m.category===category)&&(!q||(m.name+' '+m.id+' '+m.category).toLowerCase().includes(q)));
+  const available=catalog.filter(m=>category==='All'||m.category===category);
+  let rows=available.filter(m=>!q||(m.name+' '+m.id+' '+m.category).toLowerCase().includes(q));
+  if(q && (!rows.length || q.length<=2)){
+    const results=await api('/api/search?limit=24&q='+encodeURIComponent(q));
+    if(version!==searchVersion)return;
+    const ranked=results.matches.filter(m=>m.kind==='prefab').map(m=>available.find(x=>x.id===m.id)).filter(Boolean);
+    if(ranked.length)rows=ranked;
+  }
   const frag=document.createDocumentFragment();
   for(const m of rows){
     const b=button('','asset',()=>choose(m.id));
     b.setAttribute('aria-pressed',String(pickedType===m.id));
-    const mark=document.createElement('span');mark.className='symbol';mark.textContent='◇';mark.ariaHidden='true';
+    let mark=thumbnails.get(m.id);
+    if(!mark){
+      mark=new Image(52,52);
+      mark.alt='';
+      mark.loading='lazy';
+      mark.src='/api/thumbnail?id='+encodeURIComponent(m.id);
+      thumbnails.set(m.id,mark);
+    }
     const detail=document.createElement('span'),name=document.createElement('b'),count=document.createElement('small');
     name.textContent=m.name;count.textContent=m.parts+' primitives';
     detail.append(name,count);b.append(mark,detail);frag.append(b);
+  }
+  if(!rows.length){
+    const empty=document.createElement('p');
+    empty.textContent='No matches. Try another term or category.';
+    frag.append(empty);
   }
   $('asset-list').replaceChildren(frag);
   $('catalog-count').textContent=rows.length;
@@ -431,6 +479,7 @@ $('properties').onsubmit=e=>{
 $('command-form').onsubmit=e=>{e.preventDefault();run(()=>command($('command').value));};
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>preset(b.dataset.view);
 window.addEventListener('keydown',e=>{
+  if($('ai-panel').open)return;
   const k=e.key.toLowerCase(),ctrl=e.ctrlKey||e.metaKey;
   if(ctrl&&k==='k'){e.preventDefault();$('command').focus();return;}
   if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
@@ -517,3 +566,62 @@ setInterval(async()=>{
     msg('Ready · changes save automatically.');
   }catch(e){msg(e.message);}
 })();
+
+const panel=$('ai-panel');
+let previewVersion=0;
+let packet;
+async function refreshPreview(){
+  const version=++previewVersion;
+  $('scope').options[1].disabled=!objects[selected];
+  if(!objects[selected])$('scope').value='scene';
+  const args={revision,view:$('angle').value,lighting:$('lighting').checked};
+  if($('scope').value==='object')args.id=selected;
+  $('ai-copy').disabled=true;
+  $('ai-info').textContent='Rendering…';
+  $('ai-targets').replaceChildren();
+  $('ai-image').hidden=true;
+  try{
+    const result=await api('/api/preview?'+new URLSearchParams(args));
+    if(previewVersion!==version)return;
+    $('ai-image').src='data:image/jpeg;base64,'+result._jpeg;
+    $('ai-image').hidden=false;
+    $('ai-info').textContent='Rev '+revision+' · Construction view · '+(result.jpeg_bytes/1024).toFixed(1)+' KB';
+    const ids=result.visible_ids;
+    if(!args.id){
+      for(const id of ids){
+        $('ai-targets').append(button(id,'',()=>{
+          select(id);
+          $('scope').value='object';
+          refreshPreview();
+        }));
+      }
+    }
+    packet={tool:'maker_preview',arguments:args,visible_ids:ids};
+    if(args.id)packet.object=objects[args.id];
+    $('ai-copy').disabled=false;
+  }catch(error){
+    if(previewVersion===version)$('ai-info').textContent=error.message;
+  }
+}
+$('ai-open').onclick=()=>{
+  $('scope').value=objects[selected]?'object':'scene';
+  panel.showModal();
+  refreshPreview();
+};
+$('ai-close').onclick=()=>panel.close();
+$('ai-refresh').onclick=refreshPreview;
+for(const id of ['scope','angle','lighting'])$(id).onchange=refreshPreview;
+$('ai-copy').onclick=async()=>{
+  const text=JSON.stringify({...packet,request:$('brief').value.trim()});
+  try{
+    await navigator.clipboard.writeText(text);
+    $('ai-info').textContent='Copied request and preview settings · '+text.length+' characters';
+  }catch{
+    $('ai-info').textContent='Select and copy the brief below.';
+    const fallback=document.createElement('textarea');
+    fallback.readOnly=true;
+    fallback.value=text;
+    $('ai-targets').replaceChildren(fallback);
+    fallback.select();
+  }
+};
