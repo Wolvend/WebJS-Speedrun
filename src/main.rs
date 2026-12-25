@@ -9,6 +9,7 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 mod library;
 mod mcp;
 mod vision;
+mod district;
 
 const MAX_OBJECTS: usize = 12_000;
 const MAX_PARTS: usize = 120_000;
@@ -25,7 +26,11 @@ struct Prefab { id: String, name: String, category: String, parts: Vec<Part> }
 
 fn catalog() -> &'static [Prefab] {
     static CATALOG: OnceLock<Vec<Prefab>> = OnceLock::new();
-    CATALOG.get_or_init(|| serde_json::from_str(include_str!("catalog.json")).expect("built-in catalog"))
+    CATALOG.get_or_init(|| {
+        let mut models:Vec<Prefab>=serde_json::from_str(include_str!("catalog.json")).expect("built-in catalog");
+        models.extend(district::models());
+        models
+    })
 }
 
 fn prefab(id: &str) -> Result<&'static Prefab> {
@@ -107,6 +112,14 @@ struct AtRevision { base_revision: u64 }
 #[derive(Debug, Deserialize)]
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
+    Transform {
+        #[serde(default)] ids: Vec<String>,
+        prefix: Option<String>,
+        #[serde(default)] offset: V,
+        #[serde(default)] yaw: f32,
+        #[serde(default="unit")] scale: f32,
+        pivot: Option<V>,
+    },
     Add { object: Object },
     Set { id: String, position: Option<V>, yaw: Option<f32>, scale: Option<f32>, color: Option<String> },
     Remove { id: String },
@@ -185,6 +198,42 @@ fn find_mut<'a>(objects:&'a mut Objects,id:&str)->Result<&'a mut Object>{
 }
 fn apply(objects:&mut Objects, op:Op)->Result<()> {
     match op {
+        Op::Transform { mut ids, prefix, offset, yaw, scale, pivot } => {
+            if let Some(prefix) = prefix {
+                if !ids.is_empty() || !valid_id(&prefix) {
+                    return Err("Supply either ids or one valid stamp prefix".into());
+                }
+                let start = format!("{prefix}-");
+                ids = objects.keys().filter(|id| id.strip_prefix(&start).is_some_and(|suffix| {
+                    let mut fields = suffix.split('-');
+                    (0..3).all(|_| fields.next().is_some_and(|v| v.parse::<usize>().is_ok())) && fields.next().is_none()
+                })).cloned().collect();
+            }
+            if ids.is_empty() || ids.len() > MAX_OBJECTS || ids.iter().collect::<BTreeSet<_>>().len() != ids.len() {
+                return Err("Select one or more distinct objects".into());
+            }
+            if !range(scale,0.0001,10000.) || !range(yaw,-36000.,36000.) {
+                return Err("Invalid group transform".into());
+            }
+            let mut center = [0.0_f64;3];
+            for id in &ids {
+                let object = objects.get(id).ok_or("Selection contains an unknown object")?;
+                for axis in 0..3 { center[axis] += object.position[axis] as f64; }
+            }
+            let origin = pivot.unwrap_or_else(|| center.map(|v| (v / ids.len() as f64) as f32));
+            for id in ids {
+                let object = find_mut(objects,&id)?;
+                if yaw == 0. && scale == 1. {
+                    for i in 0..3 { object.position[i] += offset[i]; }
+                } else {
+                    let local = std::array::from_fn(|i| (object.position[i]-origin[i])*scale);
+                    let rotated = rotate_y(local,yaw);
+                    object.position = std::array::from_fn(|i| origin[i]+rotated[i]+offset[i]);
+                    object.yaw = (object.yaw+yaw)%360.;
+                    object.scale *= scale;
+                }
+            }
+        }
         Op::Add{object}=>insert(objects,object)?,
         Op::Set{id,position,yaw,scale,color}=>{
             let o=find_mut(objects,&id)?;
@@ -281,10 +330,11 @@ fn compile(objects: &Objects, dirty: Option<&BTreeSet<Chunk>>) -> Result<Batches
 fn save_project(path:&Path,project:&Project)->Result<()> {
     let tmp=path.with_extension(format!("{}.tmp",std::process::id()));
     let result=(||->io::Result<()>{
-        let mut f=fs::File::create(&tmp)?;
+        let mut f=io::BufWriter::new(fs::File::create(&tmp)?);
         serde_json::to_writer_pretty(&mut f,project)?;
         f.write_all(b"\n")?;
-        f.sync_all()?;
+        f.flush()?;
+        f.get_ref().sync_all()?;
         drop(f);
         fs::rename(&tmp,path)
     })();
@@ -315,8 +365,12 @@ impl State {
             "instances":self.batches.values().map(|b|b.instances.len()).sum::<usize>(),
             "batches":self.batches.len(),"chunk_m":CHUNK,"assemblies":self.project.assemblies.len()})
     }
+    fn recipes(&self)->Value {
+        Value::Array(self.project.assemblies.iter().map(|(id,a)|
+            json!({"id":id,"name":a.name,"count":a.members.len()})).collect())
+    }
     fn snapshot(&self)->Value{
-        json!({"revision":self.project.revision,"objects":self.project.objects,"batches":self.batches,
+        json!({"recipes":self.recipes(),"revision":self.project.revision,"objects":self.project.objects,"batches":self.batches,
             "stats":self.stats(),"undo":!self.undo.is_empty(),"redo":!self.redo.is_empty()})
     }
     fn check_revision(&self,base:u64)->Result<()>{
@@ -362,7 +416,7 @@ impl State {
             1=>{self.redo.pop(); limited_push(&mut self.undo,previous);}
             _=>{limited_push(&mut self.undo,previous);self.redo.clear();}
         }
-        Ok(json!({"revision":self.project.revision,"diff":diff,"stats":self.stats(),"undo":!self.undo.is_empty(),"redo":!self.redo.is_empty(),"commit_ms":start.elapsed().as_secs_f64()*1000.}))
+        Ok(json!({"recipes":self.recipes(),"revision":self.project.revision,"diff":diff,"stats":self.stats(),"undo":!self.undo.is_empty(),"redo":!self.redo.is_empty(),"commit_ms":start.elapsed().as_secs_f64()*1000.}))
     }
     fn prepare(&self,e:Edit)->Result<Project>{
         self.check_revision(e.base_revision)?;
@@ -479,6 +533,7 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
                     Err(error)=>json_response(req,422,json!({"error":error})),
                 }
             }
+            "/api/kits"=>json_response(req,200,library::search_kits("",128)),
             "/api/catalog"=>{
                 let rows:Vec<_>=catalog().iter().map(|p|{
                     let (lo,hi)=bounds(&Object::new("preview",&p.id,[0.;3])).unwrap();
@@ -494,6 +549,20 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
     if req.method()!=&Method::Post || request_header(&req,"x-speedrun-maker")!=Some("1") ||
         !request_header(&req,"content-type").is_some_and(|v|v.starts_with("application/json")){
         json_response(req,403,json!({"error":"Native edits require JSON and the maker header."}));return;
+    }
+    if url=="/api/selection" {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Selection { revision:u64, ids:Vec<String>, view:vision::View, lighting:bool }
+        let result=body::<Selection>(&mut req).and_then(|query|{
+            state.check_revision(query.revision)?;
+            vision::selection(&state.project,&query.ids,query.view,query.lighting,json!({"revision":query.revision}))
+        });
+        match result {
+            Ok(data)=>json_response(req,200,data),
+            Err(error)=>json_response(req,422,json!({"error":error})),
+        }
+        return;
     }
     if url=="/api/draft" {
         let result=body::<Edit>(&mut req).and_then(|edit|{
@@ -614,7 +683,17 @@ mod tests{
     use super::*;
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
-        assert_eq!(catalog().len(),100);
+        assert_eq!(catalog().len(),104);
+        for (id,kit) in library::kits(){
+            assert!(!kit.members.is_empty());
+            let mut project=Project::empty();
+            library::stamp(&mut project,library::Placement{
+                id:"test".into(),assembly:id.clone(),position:[0.;3],yaw:90.,scale:1.,
+                count:[2,2],spacing:[20.,20.]
+            }).unwrap();
+            assert_eq!(project.objects.len(),kit.members.len()*4);
+            validate_objects(&project.objects).unwrap();
+        }
         for f in catalog(){
             assert!(ids.insert(&f.id)); assert!(!f.parts.is_empty());
             assert!(f.parts.iter().all(|p|matches!(p.shape.as_str(),"box"|"cylinder"|"sphere"|"cone"|"torus")&&valid_color(&p.color)&&p.s.iter().all(|x|*x>0.)));

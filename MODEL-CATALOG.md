@@ -1,4 +1,4 @@
-# 100 editable model types
+# 104 editable model types
 
 Placeable procedural parts and assemblies. Character models are scale and blocking proxies.
 
@@ -131,3 +131,13 @@ Placeable procedural parts and assemblies. Character models are scale and blocki
 98. **Clinic intake room** `clinic-intake`
 99. **Tiled bath hall** `waterpark-hall`
 100. **Floodwall overlook** `floodwall-overlook`
+
+
+## Flood district
+
+101. **Lantern flats** `lantern-flats`
+102. **District chiller** `chiller-bank`
+103. **Canal market arcade** `market-arcade`
+104. **Tidewalk promenade** `tidewalk`
+
+Search for eight built-in layouts with `maker_catalog` and `{"kits":true,"limit":8}`. Use `sheet:true` for a visual shortlist of up to five. Each `kit:` ID can be stamped without copying the layout into the project library.

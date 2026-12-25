@@ -43,6 +43,39 @@ pub(super) fn remember(project: &mut Project, id: String, name: String, ids: Vec
     put(&mut project.assemblies, id, Assembly { name, members })
 }
 
+pub(super) fn kits()->&'static Library {
+    static KITS:OnceLock<Library>=OnceLock::new();
+    KITS.get_or_init(||{
+        type Row=(String,f32,f32,f32,f32);
+        let source:BTreeMap<String,Vec<Row>>=serde_json::from_str(include_str!("kits.json")).expect("built-in kits");
+        source.into_iter().map(|(name,rows)|{
+            let members=rows.into_iter().enumerate().map(|(i,(model,x,y,z,yaw))|{
+                let mut object=Object::new(&format!("part-{i}"),&model,[x,y,z]);
+                object.yaw=yaw;
+                object
+            }).collect();
+            (format!("kit:{name}"),Assembly{name:name.replace('-', " "),members})
+        }).collect()
+    })
+}
+
+pub(super) fn search_kits(query:&str,limit:usize)->Value {
+    let words=terms(query);
+    let matches:Vec<_>=kits().iter().filter(|(id,kit)|words.iter().all(|word|{
+        id.contains(word)||kit.members.iter().any(|m|m.prefab.contains(word)||related(&m.prefab,word))
+    })).take(limit).map(|(id,kit)|{
+        let mut lo=[f32::INFINITY;3];
+        let mut hi=[f32::NEG_INFINITY;3];
+        for member in &kit.members{
+            let (min,max)=bounds(member).expect("validated kit member");
+            for i in 0..3{lo[i]=lo[i].min(min[i]);hi[i]=hi[i].max(max[i]);}
+        }
+        let size:V=std::array::from_fn(|i|((hi[i]-lo[i])*100.).ceil()/100.);
+        json!({"id":id,"name":kit.name,"count":kit.members.len(),"kind":"kit","size_m":size})
+    }).collect();
+    json!({"matches":matches,"total":kits().len()})
+}
+
 pub(super) fn once() -> [usize; 2] { [1, 1] }
 
 pub(super) struct Placement {
@@ -60,7 +93,7 @@ pub(super) fn stamp(project: &mut Project, p: Placement) -> Result<()> {
         return Err("Use a valid prefix and a grid of up to 4,096 assemblies.".into());
     }
     if !p.spacing.iter().all(|s| range(*s,-1000.,1000.)) { return Err("Invalid assembly spacing.".into()); }
-    let assembly = project.assemblies.get(&p.assembly).ok_or_else(|| format!("Unknown assembly '{}'", p.assembly))?;
+    let assembly = project.assemblies.get(&p.assembly).or_else(||kits().get(&p.assembly)).ok_or_else(|| format!("Unknown assembly '{}'", p.assembly))?;
     if assembly.members.len() * nx * nz + project.objects.len() > MAX_OBJECTS { return Err("Assembly stamp exceeds the scene object limit.".into()); }
     for z in 0..nz { for x in 0..nx {
         for (i, member) in assembly.members.iter().enumerate() {

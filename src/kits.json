@@ -1,0 +1,10 @@
+{
+  "ferry-landing": [["ferry-stop",0,0,2,0] ,["street-lamp",-3,0,0,0] ,["street-lamp",3,0,0,0] ,["bench",-3.4,0,1.5,0] ,["bollard",-2,0,-3,0] ,["bollard",2,0,-3,0] ,["dock-worker",3,0,-1.5,0] ,["road-sign",3.3,0,2,0]],
+  "night-checkpoint": [["safety-barrier",-2,0,0,0] ,["safety-barrier",2,0,0,0] ,["security-guard",-1.5,0,1.2,0] ,["security-guard",1.5,0,1.2,0] ,["street-lamp",-3.5,0,1,0] ,["street-lamp",3.5,0,1,0] ,["road-sign",3.5,0,-1.5,0]],
+  "apartment-roof-garden": [["apartment-stack",0,0,0,0] ,["rooftop-garden",-2.5,12.2,1,0] ,["rooftop-garden",2.5,12.2,1,0] ,["potted-palm",-2.5,12.2,3.5,0] ,["potted-palm",2.5,12.2,3.5,0] ,["twin-condenser",0,12.2,4.5,0]],
+  "repair-workshop": [["equipment-rack",-2.5,0,1.5,0] ,["shelf",-0.8,0,1.5,0] ,["desk",1.5,0,1.5,0] ,["utility-cart",-2.5,0,-0.5,0] ,["tool-crate",2.8,0,0,0] ,["maintenance-worker",1.5,0,0.6,0]],
+  "lantern-court": [["lantern-flats",0,0,0,0] ,["chiller-bank",0,12.2,2,0] ,["potted-palm",-3,0,-2.4,0] ,["bench",0,0,-1.6,0] ,["street-lamp",3,0,-2,0]],
+  "tide-market": [["market-arcade",0,0,0,0] ,["street-lamp",-4,0,-3.3,0] ,["street-lamp",4,0,-3.3,0] ,["tool-crate",-2,0,-3,0] ,["dock-worker",1.8,0,-3,165] ,["utility-cart",2.9,0,-3.2,90]],
+  "canal-garden": [["tidewalk",0,0,0,0] ,["potted-palm",0,1.41,1.78,0] ,["bench",-0.95,1.41,-0.3,-90] ,["street-lamp",-1.17,1.41,-2.3,180]],
+  "cooling-yard": [["chiller-bank",0,0,1,0] ,["chiller-bank",0,0,-2,180] ,["maintenance-worker",2.5,0,0,90] ,["tool-crate",2.5,0,1,0] ,["safety-barrier",-2.4,0,-0.5,90]]
+}

@@ -46,3 +46,17 @@ Use `maker_copy_assembly` to copy a saved assembly directly between two running 
 Run `node tools/cheap-smoke.cjs` after building to compare the JSON request sizes for equivalent scenes and verify cross-project reuse. The harness reports bytes, not model tokens.
 
 On the local 200-object fixture, the explicit edit and reusable stamp produced identical saved object maps. With the offline o200k_base tokenizer, the serialized edit fell from 7,209 tokens to 45 on reuse, or 79 with the one-time remember command. The 100-item catalog was 7,599 tokens and the tested AC shortlist was 123. These are payload counts, not provider billing or model latency measurements.
+
+
+## Virtual MCP group workflow
+
+1. Search `maker_catalog` with `{"kits":true,"query":"market","sheet":true}` or search ordinary prefabs and saved assemblies by omitting kits. Read dimensions before choosing spacing.
+2. Read the current revision from `maker_inspect`. Preview a candidate with `maker_edit` using the actual revision. Omit view when counts alone answer the question.
+
+```json
+{"base_revision":0,"dry_run":true,"view":"iso","ops":[{"op":"stamp","assembly":"kit:tide-market","id":"quay","position":[0,0,0],"count":[3,2],"spacing":[11,7]}]}
+```
+
+3. Remove dry_run to commit once. A conflict requires fresh inspection. Target all IDs matching the exact prefix plus three numeric grid/member indices using `{"op":"transform","prefix":"quay","offset":[0,1,0],"yaw":15,"scale":1.1}`. This selector matches names, including manually created matching IDs. Review changed_count in a dry run first.
+4. For an explicit group, use `{"op":"transform","ids":["bridge","ferry"],"offset":[1,0,0]}`. Optional pivot overrides the mean of member positions. Order is uniform scaling, Y rotation in degrees, then world translation in metres. Inspect up to 256 IDs together via `maker_preview` with ids, revision and view.
+5. Save a reusable snapshot with `{"op":"remember","id":"crossing","name":"Crossing","ids":["bridge","ferry"]}`. The first member anchors the assembly. Stamp with the same syntax as a kit, using assembly `crossing`. A stamp accepts up to 4,096 cells within scene limits. The browser draft preview caps changed geometry at 24,000 parts.

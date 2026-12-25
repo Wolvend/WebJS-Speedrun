@@ -213,9 +213,9 @@ pub fn scene(
     id: Option<&str>,
     view: View,
     lighting: bool,
-    mut data: Value,
+    data: Value,
 ) -> Result<Value> {
-    let objects = match id {
+    let objects: Vec<_> = match id {
         Some(id) => vec![
             project
                 .objects
@@ -224,7 +224,39 @@ pub fn scene(
         ],
         None => project.objects.values().collect(),
     };
-    let (image, visible) = render(&objects, lighting, view, 320, 208)?;
+    render_objects(&objects, view, lighting, data)
+}
+
+pub fn selection(
+    project: &Project,
+    ids: &[String],
+    view: View,
+    lighting: bool,
+    mut data: Value,
+) -> Result<Value> {
+    if ids.is_empty() || ids.len() > 256 || ids.iter().collect::<BTreeSet<_>>().len() != ids.len() {
+        return Err("Preview 1 to 256 distinct objects".into());
+    }
+    let objects = ids
+        .iter()
+        .map(|id| {
+            project
+                .objects
+                .get(id)
+                .ok_or("Unknown selection member".to_string())
+        })
+        .collect::<Result<Vec<_>>>()?;
+    data["selected_count"] = json!(objects.len());
+    render_objects(&objects, view, lighting, data)
+}
+
+fn render_objects(
+    objects: &[&Object],
+    view: View,
+    lighting: bool,
+    mut data: Value,
+) -> Result<Value> {
+    let (image, visible) = render(objects, lighting, view, 320, 208)?;
     data["view"] = json!(match view {
         View::Iso => "iso",
         View::Front => "front",
@@ -245,7 +277,9 @@ pub fn sheet(project: &Project, data: Value) -> Result<Value> {
     for (index, entry) in entries.iter().enumerate() {
         let id = entry["id"].as_str().ok_or("Missing asset ID")?;
         let single = Object::new("preview", id, [0.; 3]);
-        let objects = if entry["kind"] == "assembly" {
+        let objects = if entry["kind"] == "kit" {
+            library::kits()[id].members.iter().collect()
+        } else if entry["kind"] == "assembly" {
             project.assemblies[id].members.iter().collect()
         } else {
             vec![&single]

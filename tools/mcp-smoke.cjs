@@ -78,6 +78,57 @@ async function run(){
     const crossSite=await fetch(viewport+'/api/edit',{method:'POST',headers:{'Content-Type':'application/json','X-Speedrun-Maker':'1',Origin:'https://example.invalid'},body:JSON.stringify({base_revision:1,ops:[{op:'clear'}]})});
     assert.equal(crossSite.status,403);
     assert.equal(JSON.parse(await fs.readFile(project,'utf8')).objects['bench-a'].prefab,'bench');
+    const layout=[
+      {op:'duplicate',id:'bench-a',new_id:'bench-b',offset:[4,0,0]},
+      {op:'transform',ids:['bench-a','bench-b'],yaw:90,scale:2,offset:[0,1,0]},
+      {op:'remember',id:'pair',name:'Bench pair',ids:['bench-a','bench-b']},
+      {op:'stamp',assembly:'pair',id:'park',position:[10,0,0],count:[3,2],spacing:[5,12]}
+    ];
+    const draft=await rpc('maker_edit',{base_revision:1,dry_run:true,view:'top',ops:layout});
+    checkImage(draft);
+    assert.equal(data(draft).changed_count,14);
+    assert.equal(data(await rpc('maker_inspect',{})).revision,1);
+    const saved=data(await rpc('maker_edit',{base_revision:1,ops:layout}));
+    assert.equal(saved.changed_count,14);
+    const pairView=await rpc('maker_preview',{view:'iso',revision:2,ids:['bench-a','bench-b']});
+    checkImage(pairView);
+    assert.equal(data(pairView).selected_count,2);
+    const benches=data(await rpc('maker_inspect',{query:'bench-'})).objects;
+    assert.equal(benches[0].position[2],4);
+    assert.equal(benches[1].position[2],-4);
+    assert.equal(benches[0].scale,2);
+    const group=data(await rpc('maker_edit',{base_revision:2,ops:[{op:'transform',prefix:'park',offset:[0,2,0]}]}));
+    assert.equal(group.changed_count,12);
+    for(const ids of [['bench-a','missing'],['bench-a','bench-a'],[]]){
+      assert.equal((await rpc('maker_edit',{base_revision:3,ops:[{op:'transform',ids,offset:[0,1,0]}]})).isError,true);
+    }
+    assert.equal(data(await rpc('maker_inspect',{})).revision,3);
+    assert.equal(data(await rpc('maker_history',{base_revision:3,action:'undo'})).changed_count,12);
+    const kits=await rpc('maker_catalog',{kits:true,query:'market',sheet:true});
+    checkImage(kits);
+    assert.equal(data(kits).matches[0].id,'kit:tide-market');
+    if(process.argv.includes('--benchmark')){
+      const ops=[{op:'clear'},{op:'stamp',id:'court',assembly:'kit:lantern-court',
+        position:[0,0,0],count:[5,4],spacing:[11,10]}];
+      let revision=4;
+      for(const dry_run of [true,false]){
+        const times=[];
+        let preview;
+        for(let i=0;i<21;i++){
+          const start=performance.now();
+          const reply=await rpc('maker_edit',{base_revision:revision,dry_run,view:'iso',ops});
+          times.push(performance.now()-start);
+          checkImage(reply);
+          preview=data(reply);
+          assert.equal(preview.changed_count,100);
+          if(!dry_run){
+            revision=data(await rpc('maker_history',{base_revision:preview.revision,action:'undo'})).revision;
+          }
+        }
+        times.sort((a,b)=>a-b);
+        console.log({dry_run,runs:times.length,medianMs:times[10],p95Ms:times[19],jpegBytes:preview.jpeg_bytes});
+      }
+    }
     console.log('Native virtual MCP passed: five tools; blocked shell, URL and path; shared browser revision; foreign origin rejected.');
   }finally{
     clearTimeout(timeout);

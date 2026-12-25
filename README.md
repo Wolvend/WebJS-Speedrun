@@ -11,7 +11,7 @@ cargo build --release --locked
 .\target\release\speedrun-maker.exe --project projects\floodgate.json --port 8741
 ```
 
-Open the printed loopback URL. A new project starts with the canal layout. Add `--empty` when creating a blank project. Choose a prefab, click to place it, and adjust the result in Properties. [Model catalog](MODEL-CATALOG.md) lists all 100 placeable types.
+Open the printed loopback URL. A new project starts with the canal layout. Add `--empty` when creating a blank project. Choose a prefab, click to place it, and adjust the result in Properties. [Model catalog](MODEL-CATALOG.md) lists all 104 placeable types.
 
 | Shortcut | Action |
 | --- | --- |
@@ -29,7 +29,7 @@ Example shortcuts: `place air conditioner`, `add condenser 2 1 4`, `grid bollard
 ## Trusted local HTTP and CLI
 
 - `GET /api/health` identifies the local engine.
-- `GET /api/catalog` returns 100 IDs, categories, primitive counts and bounds.
+- `GET /api/catalog` returns 104 IDs, categories, primitive counts and bounds.
 - `GET /api/scene` returns the objects, instanced geometry and current revision.
 - `POST /api/edit` takes `{ "base_revision": 0, "ops": [...] }`. A bad operation rolls back the full batch. A stale revision receives HTTP 409. The response includes changed objects and geometry chunks.
 - `POST /api/undo` and `POST /api/redo` take `{ "base_revision": 1 }`.
@@ -63,6 +63,12 @@ Set `"lighting":true` alongside view in maker_preview or maker_edit for optional
 
 Search uses local word associations. Try HVAC, seating, tropical, hospital, underwater or skyline. Omit sheet and view for text-only replies.
 
+### Groups and procedural assemblies
+
+Shift-click objects in the viewport or scene list. Select all acts on the full object filter. Press 2 for Move and drag X, Y or Z, or drag Rotate or Scale horizontally. Shift gives finer adjustment. Escape cancels a drag. Transforms use the mean of the object origins. Rotation is around Y and scale is uniform.
+
+Open Assemblies in the library to save up to 64 selected objects. The first is the anchor. Select a saved assembly or a built-in district kit, click the ground, set grid counts and spacing, then apply the preview. Each stamp creates independent objects. Undo reverts the whole batch.
+
 ## Agent guidance
 
 Use the [agent mission prompt](AGENT-MISSION.md) when assigning scene or engine work. The [50-item roadmap](SPEEDRUN-50.md) covers iteration, visual quality, token use, engine performance, and screenshot grounding.
@@ -71,6 +77,7 @@ Use the [agent mission prompt](AGENT-MISSION.md) when assigning scene or engine 
 
 ```powershell
 cargo test --locked
+node tools/mcp-smoke.cjs --benchmark
 .\target\release\speedrun-maker.exe --benchmark
 ```
 

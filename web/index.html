@@ -24,11 +24,24 @@
     <div class="pane-head"><div><span class="eyebrow">BUILD</span><h1>Model library</h1></div><output id="catalog-count">0</output></div>
     <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="library-search" type="search" placeholder="Find a model" aria-label="Find a model"></label>
     <select id="categories" aria-label="Model category"></select>
+    <details id="assemblies"><summary>Assemblies <span id="recipe-count">0</span></summary>
+      <form id="save-kit"><input required maxlength="48" pattern="[A-Za-z0-9_\-]+" id="kit-name" placeholder="Assembly ID" aria-label="Assembly ID"><button>Save selection</button></form>
+      <div id="recipe-list"></div>
+      <div class="section-label">District kits</div>
+      <div id="kit-list"></div>
+    </details>
     <div id="asset-list" class="asset-list"></div>
     <p class="pane-foot">Choose a model, then click to place.</p>
   </aside>
   <section class="stage" aria-label="3D viewport">
     <div id="view"></div>
+    <div id="gizmo" hidden aria-label="Selection transform">
+      <button data-axis="x" title="Drag along X">X</button>
+      <button data-axis="y" title="Drag along Y">Y</button>
+      <button data-axis="z" title="Drag along Z">Z</button>
+      <button data-axis="yaw" title="Drag horizontally to rotate around Y">Rotate</button>
+      <button data-axis="scale" title="Drag horizontally to scale uniformly">Scale</button>
+    </div>
     <div id="selection-menu" popover="auto" aria-label="Object actions"></div>
     <nav class="rail" aria-label="Scene tools">
       <button data-tool="orbit" aria-pressed="true">Orbit <kbd>1</kbd></button>
@@ -43,6 +56,13 @@
         <label>Rows<input id="rows" type="number" min="1" max="32" value="1"></label>
         <label>X step · m<input id="dx" type="number" step="any" value="3"></label>
         <label>Z step · m<input id="dz" type="number" step="any" value="3"></label>
+      </div>
+      <div id="stamp-fields" hidden>
+        <label>X<input id="sx" type="number" step="any" required></label>
+        <label>Y<input id="sy" type="number" step="any" required></label>
+        <label>Z<input id="sz" type="number" step="any" required></label>
+        <label>Yaw °<input id="syaw" type="number" value="0" step="any" required></label>
+        <label>Scale<input id="sscale" type="number" value="1" min="0.02" max="100" step="any" required></label>
       </div>
       <div id="snap-fields">
         <label>Target<input id="destination" placeholder="Pick in viewport" list="targets"></label><datalist id="targets"></datalist>
@@ -62,11 +82,13 @@
   </section>
   <aside class="inspector" aria-label="Scene and inspector">
     <div class="pane-head"><div><span class="eyebrow">EDIT</span><h2>Scene</h2></div><button id="add-origin" class="quiet">Add here</button></div>
-    <input id="object-search" type="search" placeholder="Filter objects" aria-label="Filter scene objects">
+    <div class="query scene-filter"><input id="object-search" type="search" placeholder="Filter objects" aria-label="Filter scene objects"><button id="select-matches" title="Select all filtered objects">Select all</button></div>
+    <div class="pane-head"><button id="multi" aria-pressed="false">Multi-select</button><button id="clear-selection">Clear</button><output id="chosen">0 selected</output></div>
     <div id="object-list" class="object-list"></div>
     <section class="property-section" aria-label="Selected object properties">
       <div class="section-label">Properties</div>
-      <div id="empty-selection" class="empty">Select an object to edit its transform.</div>
+      <div id="empty-selection" class="empty">Shift-click objects to group them. Choose Move to show handles.</div>
+      <div id="group-controls" hidden><button id="group-move">Transform</button> <button id="group-save">Save assembly</button> <button id="group-copy">Duplicate</button></div>
       <form id="properties" hidden>
         <strong id="object-id"></strong><small id="object-type"></small>
         <div class="section-label">Position · m</div>

@@ -41,13 +41,13 @@ async function stop(child){
     server=await start(project);
     const startState=await maker.inspect({entry:server.url});
     const cat=await maker.catalog({entry:server.url});
-    assert.equal(cat.total,100);
+    assert.equal(cat.total,104);
     assert(startState.total>12);
     const {chromium}=browserModule();
     browser=await chromium.launch({
       headless:true,executablePath:process.env.WEBJS_CHROME||
         (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined),
-      args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']
+      args:process.env.SPEEDRUN_HARDWARE==='1'?['--enable-gpu']:['--use-angle=swiftshader','--enable-unsafe-swiftshader']
     });
     const page=await browser.newPage({viewport:{width:1440,height:900}});
     page.setDefaultTimeout(9000);
@@ -57,6 +57,15 @@ async function stop(child){
     await page.goto(server.url);
     await page.waitForFunction(()=>window.speedrunMaker?.readState().ready);
     assert.equal(await page.title(),'Speedrun Maker');
+    if(process.env.SPEEDRUN_HARDWARE==='1'){
+      const gpu=await page.evaluate(()=>{
+        const canvas=document.querySelector('#view canvas');
+        const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
+        const info=gl.getExtension('WEBGL_debug_renderer_info');
+        return info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):'unverified';
+      });
+      console.log('Renderer',gpu);
+    }
     await page.keyboard.press('Control+k');
     await page.selectOption('#domain','Objects');
     await page.fill('#lookup','homes-west');
@@ -155,16 +164,59 @@ async function stop(child){
     await page.click('#undo');
     await page.waitForFunction(()=>window.speedrunMaker.readState().revision===9);
     assert.deepEqual(issues,[]);
+    await page.click('[data-tool=orbit]');
+    const row=id=>page.getByRole('button',{name:id,exact:true});
+    await row('ferry').click();
+    await row('bridge').click({modifiers:['Shift']});
+    assert.deepEqual(await page.evaluate(()=>window.speedrunMaker.readState().selection),['ferry','bridge']);
+    await page.click('#group-save');
+    await page.fill('#kit-name','crossing');
+    await page.click('#save-kit button');
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===10);
+    await page.click('#group-move');
+    await page.click('#frame');
+    for(const [axis,rev] of [['x',11],['yaw',12],['scale',13]]){
+      const handle=page.locator('[data-axis='+axis+']');
+      await handle.waitFor({state:'visible'});
+      await handle.hover();
+      if(screenshot&&rev===11)await page.screenshot({path:screenshot+'.handles.png'});
+      const box=await handle.boundingBox();
+      const x=box.x+box.width/2,y=box.y+box.height/2;
+      await page.mouse.move(x,y);
+      await page.mouse.down();
+      await page.mouse.move(x+28,y+3,{steps:4});
+      await page.mouse.up();
+      await page.waitForFunction(r=>window.speedrunMaker.readState().revision===r,rev);
+      assert.deepEqual(await page.evaluate(()=>window.speedrunMaker.readState().selection),['ferry','bridge']);
+      assert.equal(await page.getAttribute('[data-tool=move]','aria-pressed'),'true');
+    }
+    await page.click('#recipe-list button');
+    await page.mouse.click(708,645);
+    assert.equal(await page.inputValue('#sy'),'0');
+    await page.fill('#cols','2');
+    await page.fill('#dx','20');
+    await page.waitForFunction(()=>document.querySelector('#draft-status').textContent.startsWith('4 changed'));
+    await page.click('#commit-draft');
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===14);
+    await page.click('#undo');
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===15);
+    assert.deepEqual(issues,[]);
+    await page.click('#kit-list button:text-matches("tide market")');
+    await page.waitForFunction(()=>document.querySelector('#draft-status').textContent.startsWith('6 changed'));
+    await page.click('#discard');
+    await page.fill('#object-search','qa-post');
+    await page.click('#select-matches');
+    assert.equal(await page.textContent('#chosen'),'6 selected');
     await page.setViewportSize({width:430,height:900});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await browser.close();browser=null;
     await stop(server.child);
     server=await start(project);
     const persisted=await maker.inspect({entry:server.url,query:'qa-post'});
-    assert.equal(persisted.revision,9);
+    assert.equal(persisted.revision,15);
     assert.equal(persisted.matchCount,6);
     console.log(JSON.stringify({status:'passed',catalog:cat.total,revision:persisted.revision,liveEdit:edit.changedObjects.length,
-      checks:['palette','focus','array preview and undo','snap discard','move drag','place','inspector','undo/redo','agent pattern and snap','live diff sync','stale rejection','atomic rollback','camera switch','aligned PNG pair','responsive viewport','restart persistence'],
+      checks:['multi-select','move/rotate/scale handles','assembly preview and undo','palette','focus','array preview and undo','snap discard','move drag','place','inspector','undo/redo','agent pattern and snap','live diff sync','stale rejection','atomic rollback','camera switch','aligned PNG pair','responsive viewport','restart persistence'],
       screenshot:screenshot||null},null,2));
   }finally{
     if(browser)await browser.close();
