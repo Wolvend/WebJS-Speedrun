@@ -8,7 +8,7 @@ const readline=require('node:readline');
 const maker=require('./maker-client.cjs');
 
 const home=path.resolve(__dirname,'..');
-const bin=path.join(home,'target','release',process.platform==='win32'?'speedrun-maker.exe':'speedrun-maker');
+const bin=process.env.SPEEDRUN_MAKER_BIN||path.join(home,'target','release',process.platform==='win32'?'speedrun-maker.exe':'speedrun-maker');
 const screenshot=process.argv[2]&&path.resolve(process.argv[2]);
 function browserModule(){
   if(process.env.WEBJS_PLAYWRIGHT)return require(process.env.WEBJS_PLAYWRIGHT);

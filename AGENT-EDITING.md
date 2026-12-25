@@ -29,3 +29,20 @@ On a stale revision, inspect the scene again and recompute the edit. On rejectio
 ## Low-cost visual review
 
 Use the installed `maker_look` MCP tool with the object ID and an optional expected revision. It returns one 912 × 232 JPEG of three-quarter, front and top views plus the exact transform, metre-space bounds and primitive count. It isolates the requested object and leaves the saved scene unchanged. Use a full viewport screenshot for environment or composition reviews. Call a vision model only after the deterministic inspection leaves a visual question.
+
+## Cheap path for larger scenes
+
+Start with the ranked shortlist. `maker_catalog` returns five IDs, sizes and part counts by default. Query a specific object with `maker_inspect`, which returns up to twelve matches by default. Mutations return counts and at most eight example IDs rather than sending the complete geometry delta into the model.
+
+Save a set once and reuse it. `remember` anchors the assembly at the first selected object's location and stores member transforms relative to that point. `stamp` rotates and scales the assembly together and can repeat it across a grid. Both are normal revision-checked, undoable edits. Assemblies persist in the native project file.
+
+```json
+{"op":"remember","id":"balcony-kit","name":"Balcony Kit","ids":["window-1","condenser-1"]}
+{"op":"stamp","id":"building-row","assembly":"balcony-kit","position":[0,2,0],"count":[12,3],"spacing":[4,5]}
+```
+
+Use `maker_copy_assembly` to copy a saved assembly directly between two running local Maker projects. It takes the source URL, destination URL, assembly ID, optional new ID, and destination revision. The tool returns only a summary, and an existing destination assembly is preserved. In the viewport, `remember balcony-kit window-1 condenser-1` and `stamp balcony-kit 0 2 0` are shortcuts for the same operations.
+
+Run `node tools/cheap-smoke.cjs` after building to compare the JSON request sizes for equivalent scenes and verify cross-project reuse. The harness reports bytes, not model tokens.
+
+On the local 200-object fixture, the explicit edit and reusable stamp produced identical saved object maps. With the offline o200k_base tokenizer, the serialized edit fell from 7,209 tokens to 45 on reuse, or 79 with the one-time remember command. The 100-item catalog was 7,599 tokens and the tested AC shortlist was 123. These are payload counts, not provider billing or model latency measurements.

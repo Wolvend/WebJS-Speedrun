@@ -6,6 +6,8 @@ use std::{
 };
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
+mod library;
+
 const MAX_OBJECTS: usize = 12_000;
 const MAX_PARTS: usize = 120_000;
 const CHUNK: f32 = 32.;
@@ -47,9 +49,13 @@ impl Object {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Project { format: u32, revision: u64, objects: Objects }
+struct Project {
+    format: u32, revision: u64, objects: Objects,
+    #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
+    assemblies: library::Library,
+}
 impl Project {
-    fn empty() -> Self { Self { format:1, revision:0, objects:BTreeMap::new() } }
+    fn empty() -> Self { Self { format:1, revision:0, objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
     fn example() -> Self {
         let mut p=Self::empty();
         for (id,model,pos,yaw) in [
@@ -105,6 +111,11 @@ enum Op {
     Duplicate { id: String, new_id: String, offset: V },
     Pattern { object: Object, count: [usize;2], spacing: [f32;2] },
     Snap { id: String, target: String, face: Face, #[serde(default)] gap: f32 },
+    Remember { id: String, name: String, ids: Vec<String> },
+    ImportAssembly { id: String, assembly: library::Assembly },
+    Stamp { id: String, assembly: String, position: V, #[serde(default)] yaw: f32,
+        #[serde(default = "unit")] scale: f32, #[serde(default = "library::once")] count: [usize; 2],
+        #[serde(default)] spacing: [f32; 2] },
     Clear,
 }
 #[derive(Debug, Deserialize)]
@@ -211,6 +222,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
             }
         }
         Op::Clear=>objects.clear(),
+        Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -262,7 +274,7 @@ fn limited_push<T>(history:&mut Vec<T>,item:T) {
     history.push(item);
 }
 
-struct State { project:Project, path:PathBuf, batches:Batches, undo:Vec<Objects>, redo:Vec<Objects>, last_delta:Option<(u64,Vec<u8>)> }
+struct State { project:Project, path:PathBuf, batches:Batches, undo:Vec<Project>, redo:Vec<Project>, last_delta:Option<(u64,Vec<u8>)> }
 impl State {
     fn open(path:PathBuf,empty:bool)->Result<Self>{
         let project=if path.exists(){
@@ -271,6 +283,7 @@ impl State {
         }else if empty {Project::empty()} else {Project::example()};
         if project.format!=1 {return Err("Unsupported project format".into());}
         validate_objects(&project.objects)?;
+        library::validate_library(&project.assemblies)?;
         let batches=compile(&project.objects)?;
         if !path.exists(){save_project(&path,&project)?;}
         Ok(Self{project,path,batches,undo:vec![],redo:vec![],last_delta:None})
@@ -278,7 +291,7 @@ impl State {
     fn stats(&self)->Value {
         json!({"project":self.path.file_stem().and_then(|v|v.to_str()).unwrap_or("Scene"),"objects":self.project.objects.len(),
             "instances":self.batches.values().map(|b|b.instances.len()).sum::<usize>(),
-            "batches":self.batches.len(),"chunk_m":CHUNK})
+            "batches":self.batches.len(),"chunk_m":CHUNK,"assemblies":self.project.assemblies.len()})
     }
     fn snapshot(&self)->Value{
         json!({"revision":self.project.revision,"objects":self.project.objects,"batches":self.batches,
@@ -287,15 +300,15 @@ impl State {
     fn check_revision(&self,base:u64)->Result<()>{
         if base==self.project.revision {Ok(())} else {Err(format!("Stale revision {base}; current is {}",self.project.revision))}
     }
-    fn commit(&mut self,objects:Objects,direction:i8)->Result<Value>{
+    fn commit(&mut self,mut project:Project,direction:i8)->Result<Value>{
         let start=Instant::now();
-        validate_objects(&objects)?;
-        let batches=compile(&objects)?;
-        let project=Project{format:1,revision:self.project.revision.checked_add(1).ok_or("Revision limit")?,objects};
+        validate_objects(&project.objects)?;
+        let batches=compile(&project.objects)?;
+        project.revision=self.project.revision.checked_add(1).ok_or("Revision limit")?;
         save_project(&self.path,&project)?;
-        let previous=std::mem::replace(&mut self.project,project).objects;
-        let changes:BTreeMap<_,_>=self.project.objects.iter().filter(|(k,v)|previous.get(*k)!=Some(*v)).collect();
-        let removed:Vec<_>=previous.keys().filter(|k|!self.project.objects.contains_key(*k)).collect();
+        let previous=std::mem::replace(&mut self.project,project);
+        let changes:BTreeMap<_,_>=self.project.objects.iter().filter(|(k,v)|previous.objects.get(*k)!=Some(*v)).collect();
+        let removed:Vec<_>=previous.objects.keys().filter(|k|!self.project.objects.contains_key(*k)).collect();
         let changed_batches:BTreeMap<_,_>=batches.iter()
             .filter(|(k,b)|self.batches.get(*k).is_none_or(|a|a.signature!=b.signature)).collect();
         let removed_batches:Vec<_>=self.batches.keys().filter(|k|!batches.contains_key(*k)).collect();
@@ -311,8 +324,16 @@ impl State {
     fn edit(&mut self,e:Edit)->Result<Value>{
         self.check_revision(e.base_revision)?;
         if e.ops.is_empty()||e.ops.len()>256{return Err("Use 1 to 256 ops per batch".into());}
-        let mut next=self.project.objects.clone();
-        for op in e.ops{apply(&mut next,op)?;}
+        let mut next=self.project.clone();
+        for op in e.ops {
+            match op {
+                Op::Remember { id, name, ids } => library::remember(&mut next,id,name,ids)?,
+                Op::ImportAssembly { id, assembly } => library::put(&mut next.assemblies,id,assembly)?,
+                Op::Stamp { id, assembly, position, yaw, scale, count, spacing } =>
+                    library::stamp(&mut next,library::Placement { id, assembly, position, yaw, scale, count, spacing })?,
+                other => apply(&mut next.objects,other)?,
+            }
+        }
         self.commit(next,0)
     }
     fn history(&mut self,e:AtRevision,direction:i8)->Result<Value>{
@@ -363,6 +384,24 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
             "/api/health"=>json_response(req,200,json!({"engine":"speedrun-maker","format":1,"revision":state.project.revision})),
             "/api/scene"=>json_response(req,200,state.snapshot()),
             "/api/project"=>json_response(req,200,serde_json::to_value(&state.project).unwrap()),
+            "/api/search"=>{
+                let query=library::param(req.url(),"q");
+                let limit=library::param(req.url(),"limit").parse::<usize>().unwrap_or(5).clamp(1,24);
+                json_response(req,200,library::search(&state.project,&query,limit));
+            }
+            "/api/objects"=>{
+                let query=library::param(req.url(),"q");
+                let limit=library::param(req.url(),"limit").parse::<usize>().unwrap_or(12).clamp(1,300);
+                json_response(req,200,library::object_search(&state.project,&query,limit));
+            }
+            "/api/assembly"=>{
+                let id=library::param(req.url(),"id");
+                if let Some(assembly)=state.project.assemblies.get(&id) {
+                    json_response(req,200,json!({"id":id,"assembly":assembly}));
+                } else {
+                    json_response(req,404,json!({"error":"Assembly not found"}));
+                }
+            }
             "/api/changes"=>{
                 let since=req.url().split_once("?since=").and_then(|(_,q)|q.parse::<u64>().ok());
                 if since==Some(state.project.revision) {

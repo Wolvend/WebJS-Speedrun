@@ -303,11 +303,21 @@ async function command(text){
     if(args.length)select(args[0]);
     return duplicate();
   }
+  if(verb==='remember'&&args.length>=2){
+    const [id,...ids]=args;
+    return change([{op:'remember',id,name:id.replaceAll('-',' '),ids}]);
+  }
+  if(verb==='stamp'){
+    const assembly=args.shift();
+    if(!assembly)throw Error('Use stamp ASSEMBLY X Y Z.');
+    const position=args.length?vector(args,3):[0,0,0];
+    return change([{op:'stamp',id:unique(assembly),assembly,position}]);
+  }
   if(verb==='district'&&args.length===0){
     const id=unique('apartment-stack');
     return change([{op:'pattern',object:{id,prefab:'apartment-stack',position:[15,1.4,18]},count:[4,4],spacing:[10,8]}]);
   }
-  throw Error('Use place, add, grid, district, move, snap, paint, duplicate, remove, undo, or redo.');
+  throw Error('Use place, add, grid, district, move, snap, paint, duplicate, remove, remember, stamp, undo, or redo.');
 }
 let drag=null;
 const canvas=renderer.domElement;
