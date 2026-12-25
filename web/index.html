@@ -23,12 +23,13 @@
   <aside class="library" aria-label="Model library">
     <div class="pane-head"><div><span class="eyebrow">BUILD</span><h1>Model library</h1></div><output id="catalog-count">0</output></div>
     <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="library-search" type="search" placeholder="Find a model" aria-label="Find a model"></label>
-    <div id="categories" class="tabs"></div>
+    <select id="categories" aria-label="Model category"></select>
     <div id="asset-list" class="asset-list"></div>
-    <p class="pane-foot">Click a model, then place it in the viewport.</p>
+    <p class="pane-foot">Choose a model, then click to place.</p>
   </aside>
   <section class="stage" aria-label="3D viewport">
     <div id="view"></div>
+    <div id="selection-menu" popover="auto" aria-label="Object actions"></div>
     <nav class="rail" aria-label="Scene tools">
       <button data-tool="orbit" aria-pressed="true">Orbit <kbd>1</kbd></button>
       <button data-tool="move">Move <kbd>2</kbd></button>
@@ -53,10 +54,10 @@
     </form>
     <div class="viewport-top">
       <div class="modes" aria-label="Camera views"><button data-view="overlook" aria-pressed="true">Overlook</button><button data-view="street" aria-pressed="false">Street</button><button data-view="top" aria-pressed="false">Top</button></div>
-      <div class="modes"><select id="quality" aria-label="Viewport quality"><option value="auto">Auto</option><option value="eco">Eco</option><option value="high">High</option></select><button id="grid" aria-pressed="true">Grid</button><button id="frame">Frame <kbd>F</kbd></button></div>
+      <div class="modes"><select id="quality" aria-label="Viewport quality"><option value="auto">Auto</option><option value="eco">Eco</option><option value="high">High</option></select><button id="grid" aria-pressed="true" title="Toggle grid and quarter-metre snapping">Grid</button><button id="frame">Frame <kbd>F</kbd></button></div>
     </div>
     <div id="placement" class="toast" hidden></div>
-    <div class="viewport-bottom"><span id="counts" class="tag">Loading scene</span><span class="tag controls">Drag orbit · Shift pan · Scroll zoom</span></div>
+    <div class="viewport-bottom"><span id="counts" class="tag">Loading scene</span><span class="tag controls">Drag orbit · Shift pan · Right-click tools</span></div>
     <form id="command-form" class="command"><label for="command">Command</label><input id="command" autocomplete="off" placeholder="Try grid bollard 5 2 2 3"><button type="submit">Run</button></form>
   </section>
   <aside class="inspector" aria-label="Scene and inspector">

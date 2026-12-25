@@ -67,6 +67,9 @@ async function stop(child){
     assert(await page.locator('.library').isHidden());
     await page.keyboard.press('Escape');
     await page.click('[data-view=overlook]');
+    await page.selectOption('#categories','Furniture');
+    assert.equal(await page.locator('.asset').count(),10);
+    await page.selectOption('#categories','All');
     await page.locator('#library-search').fill('hvac');
     await page.waitForFunction(()=>document.querySelector('.asset b')?.textContent.toLowerCase().includes('condenser'));
     await page.waitForFunction(()=>document.querySelector('.asset img')?.naturalWidth===112);
@@ -138,7 +141,11 @@ async function stop(child){
     await page.waitForFunction(()=>document.querySelector('#draft-status').textContent.startsWith('1 changed'));
     await page.click('#discard');
     assert.equal((await maker.inspect({entry:server.url})).revision,7);
-    await page.click('[data-tool=move]');
+    await page.fill('#library-search','');
+    await page.mouse.click(710,653,{button:'right'});
+    if(screenshot)await page.screenshot({path:screenshot+'.menu.png'});
+    assert.equal(await page.textContent('#selection-menu strong'),'ferry');
+    await page.click('#selection-menu button:text-is("Move")');
     await page.mouse.move(710,653);
     await page.mouse.down();
     await page.mouse.move(755,665,{steps:5});

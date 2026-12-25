@@ -178,6 +178,8 @@ function select(id){
   selected=objects[id]?id:null;
   if(!panel.hidden){$('scope').value=selected?'object':'scene';refreshPreview();}
   renderObjectList();properties();highlightSelection();invalidate();
+  const row=$('object-list').querySelector('[aria-pressed=true]');
+  if(row)row.scrollIntoView({block:'nearest'});
 }
 function boundsOf(id){
   if(selectedBounds.has(id))return selectedBounds.get(id);
@@ -240,9 +242,14 @@ async function renderLibrary(){
 function renderCategories(){
   const list=['All',...new Set(catalog.map(x=>x.category))];
   $('categories').replaceChildren(...list.map(c=>{
-    const b=button(c,'',()=>{category=c; renderCategories();renderLibrary();});
-    b.setAttribute('aria-pressed',String(c===category));return b;
+    const count=c==='All'?catalog.length:catalog.filter(m=>m.category===c).length;
+    return new Option((c==='All'?'All models':c)+' ('+count+')',c);
   }));
+  $('categories').onchange=e=>{
+    category=e.target.value;
+    $('asset-list').scrollTop=0;
+    run(renderLibrary);
+  };
 }
 function renderObjectList(){
   const q=$('object-search').value.trim().toLowerCase();
@@ -385,6 +392,7 @@ let drag=null;
 const canvas=renderer.domElement;
 canvas.setAttribute('aria-label','Interactive model viewport');
 canvas.addEventListener('pointerdown',e=>{
+  if(e.button!==0||drag)return;
   drag={x:e.clientX,y:e.clientY,count:0};
   canvas.setPointerCapture(e.pointerId);
   if(tool==='move'&&!e.shiftKey){
@@ -392,6 +400,15 @@ canvas.addEventListener('pointerdown',e=>{
     const hit=cameraRay.intersectObjects(root.children,false).find(h=>h.instanceId!==undefined);
     if(start&&hit){
       select(hit.object.userData.ids[hit.instanceId]);
+      drag.parts=[];
+      for(const mesh of meshes.values()){
+        mesh.userData.ids.forEach((id,index)=>{
+          if(id!==selected)return;
+          const original=new THREE.Matrix4();
+          mesh.getMatrixAt(index,original);
+          drag.parts.push({mesh,index,original});
+        });
+      }
       drag.start=start;
       drag.id=selected;
       drag.base=revision;
@@ -418,6 +435,13 @@ canvas.addEventListener('pointermove',e=>{
     const at=ground(e);
     if(!at)return;
     const offset=at.sub(drag.start);
+    const translation=new THREE.Matrix4().makeTranslation(offset.x,offset.y,offset.z);
+    const moved=new THREE.Matrix4();
+    for(const {mesh,index,original} of drag.parts){
+      mesh.setMatrixAt(index,moved.multiplyMatrices(translation,original));
+      mesh.instanceMatrix.needsUpdate=true;
+      mesh.frustumCulled=false;
+    }
     highlight.box.copy(drag.box).translate(offset);
     drag.position=objects[drag.id].position.map((v,i)=>v+offset.getComponent(i));
     msg('Move · '+drag.position.map(v=>v.toFixed(2)).join(' / ')+' m');
@@ -439,7 +463,9 @@ canvas.addEventListener('pointermove',e=>{
   invalidate();
 });
 canvas.addEventListener('pointerup',e=>{
+  if(e.button!==0)return;
   const finished=drag;
+  restoreDrag();
   const click=drag&&drag.count<4;drag=null;
   if(finished?.position){
     const {id,position,base}=finished;
@@ -456,7 +482,14 @@ canvas.addEventListener('pointerup',e=>{
   const hit=hits.find(h=>h.instanceId!==undefined);
   select(hit?hit.object.userData.ids[hit.instanceId]:null);
 });
-canvas.addEventListener('lostpointercapture',()=>{if(drag){drag=null;highlightSelection();invalidate();}});
+function restoreDrag(){
+  for(const {mesh,index,original} of drag?.parts??[]){
+    mesh.setMatrixAt(index,original);
+    mesh.instanceMatrix.needsUpdate=true;
+    mesh.frustumCulled=true;
+  }
+}
+canvas.addEventListener('lostpointercapture',()=>{if(drag){restoreDrag();drag=null;highlightSelection();invalidate();}});
 canvas.addEventListener('wheel',e=>{
   e.preventDefault();
   const v=camera.position.clone().sub(target);
@@ -520,7 +553,7 @@ $('properties').onsubmit=e=>{
 $('command-form').onsubmit=e=>{e.preventDefault();run(()=>command($('command').value));};
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>preset(b.dataset.view);
 window.addEventListener('keydown',e=>{
-  if($('palette').open)return;
+  if($('palette').open||$('selection-menu').matches(':popover-open'))return;
   if(e.key==='Escape'&&document.querySelector('#menus details[open]')){closeMenus();return;}
   if(e.key==='Escape'&&document.body.classList.contains('focused')){document.body.classList.remove('focused');return;}
   if(e.key==='Escape'){resetTools();cancelPlacement();closePanel();return;}
@@ -693,6 +726,8 @@ function clearDraft(){
   invalidate();
 }
 function resetTools(){
+  $('selection-menu').hidePopover();
+  restoreDrag();
   drag=null;
   highlightSelection();
   clearDraft();
@@ -886,3 +921,50 @@ $('lookup').onkeydown=e=>{
 };
 $('find').onclick=()=>openSearch();
 $('dismiss').onclick=()=>$('palette').close();
+
+function objectActions(id,x,y){
+  if(!objects[id])return;
+  resetTools();
+  cancelPlacement();
+  select(id);
+  const menu=$('selection-menu');
+  const heading=document.createElement('strong');
+  heading.textContent=id;
+  const items=[
+    ['Frame selection',frame],
+    ['Move',()=>setTool('move')],
+    ['Rotate 90°',()=>change([{op:'set',id,yaw:(objects[id].yaw+90)%360}])],
+    ['Duplicate',duplicate],
+    ['Array…',()=>setTool('array')],
+    ['Snap to…',()=>setTool('snap')],
+    ['Inspect in AI view',()=>$('ai-open').click()],
+    ['Remove',remove]
+  ];
+  menu.replaceChildren(heading,...items.map(([label,execute])=>button(label,'action',()=>{
+    menu.hidePopover();
+    if(selected===id&&objects[id])run(execute);
+  })));
+  menu.showPopover();
+  menu.style.left=Math.max(6,Math.min(x,innerWidth-menu.offsetWidth-6))+'px';
+  menu.style.top=Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))+'px';
+  menu.querySelector('button').focus({preventScroll:true});
+}
+canvas.addEventListener('contextmenu',e=>{
+  e.preventDefault();
+  ground(e);
+  const hit=cameraRay.intersectObjects(root.children,false).find(h=>h.instanceId!==undefined);
+  if(hit)objectActions(hit.object.userData.ids[hit.instanceId],e.clientX,e.clientY);
+});
+$('object-list').addEventListener('contextmenu',e=>{
+  const row=e.target.closest('.object-row');
+  if(!row)return;
+  e.preventDefault();
+  objectActions(row.textContent,e.clientX,e.clientY);
+});
+$('selection-menu').onkeydown=e=>{
+  const items=Array.from(e.currentTarget.querySelectorAll('button'));
+  if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+  e.preventDefault();
+  const next=items.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1);
+  items[(next+items.length)%items.length].focus();
+};
