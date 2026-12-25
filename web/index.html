@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Speedrun Maker</title><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true">◆</span><div><strong>Speedrun Maker</strong><small>SCENE EDITOR</small></div></div>
+  <div class="file"><span class="dot"></span><span id="project-name">Floodgate</span><span class="slash">/</span><span id="revision">Loading</span></div>
+  <nav aria-label="Project actions"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="export-project">Project JSON</button><button class="accent" id="export-guides">Export guides</button></nav>
+</header>
+<main class="workspace">
+  <aside class="library" aria-label="Model library">
+    <div class="pane-head"><div><span class="eyebrow">BUILD</span><h1>Model library</h1></div><output id="catalog-count">0</output></div>
+    <label class="search-wrap"><span aria-hidden="true">⌕</span><input id="library-search" type="search" placeholder="Find a model" aria-label="Find a model"></label>
+    <div id="categories" class="tabs"></div>
+    <div id="asset-list" class="asset-list"></div>
+    <p class="pane-foot">Click a model, then place it in the viewport.</p>
+  </aside>
+  <section class="stage" aria-label="3D viewport">
+    <div id="view"></div>
+    <div class="viewport-top">
+      <div class="modes" aria-label="Camera views"><button data-view="overlook" aria-pressed="true">Overlook</button><button data-view="street" aria-pressed="false">Street</button><button data-view="top" aria-pressed="false">Top</button></div>
+      <div class="modes"><button id="grid" aria-pressed="true">Grid</button><button id="frame">Frame <kbd>F</kbd></button></div>
+    </div>
+    <div id="placement" class="toast" hidden></div>
+    <div class="viewport-bottom"><span id="counts" class="tag">Loading scene</span><span class="tag controls">Drag orbit · Shift pan · Scroll zoom</span></div>
+    <form id="command-form" class="command"><label for="command">Command</label><input id="command" autocomplete="off" placeholder="Try grid bollard 5 2 2 3"><kbd>Ctrl K</kbd><button type="submit">Run</button></form>
+  </section>
+  <aside class="inspector" aria-label="Scene and inspector">
+    <div class="pane-head"><div><span class="eyebrow">EDIT</span><h2>Scene</h2></div><button id="add-origin" class="quiet">Add here</button></div>
+    <input id="object-search" type="search" placeholder="Filter objects" aria-label="Filter scene objects">
+    <div id="object-list" class="object-list"></div>
+    <section class="property-section" aria-label="Selected object properties">
+      <div class="section-label">Properties</div>
+      <div id="empty-selection" class="empty">Select an object to edit its transform.</div>
+      <form id="properties" hidden>
+        <strong id="object-id"></strong><small id="object-type"></small>
+        <div class="section-label">Position · m</div>
+        <div class="fields"><label>X<input id="px" type="number" step="any"></label><label>Y<input id="py" type="number" step="any"></label><label>Z<input id="pz" type="number" step="any"></label></div>
+        <div class="fields two"><label>Yaw · °<input id="yaw" type="number" step="any"></label><label>Scale<input id="scale" type="number" min="0.02" max="100" step="any"></label></div>
+        <div class="fields two"><label>Paint<input id="paint" type="color" value="#718084"></label><button type="button" id="reset-paint">Prefab colors</button></div>
+        <div class="object-buttons"><button type="submit" class="accent">Apply</button><button type="button" id="duplicate">Duplicate</button><button type="button" id="remove">Remove</button></div>
+      </form>
+    </section>
+    <div class="pane-foot" id="status" role="status">Connecting to Rust scene engine…</div>
+  </aside>
+</main>
+<script src="/vendor/three.min.js"></script><script src="/app.js"></script>
+</body></html>

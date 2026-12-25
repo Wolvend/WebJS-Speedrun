@@ -1,0 +1,105 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const readline=require('node:readline');
+const maker=require('./maker-client.cjs');
+
+const home=path.resolve(__dirname,'..');
+const bin=path.join(home,'target','release',process.platform==='win32'?'speedrun-maker.exe':'speedrun-maker');
+const screenshot=process.argv[2]&&path.resolve(process.argv[2]);
+function browserModule(){
+  if(process.env.WEBJS_PLAYWRIGHT)return require(process.env.WEBJS_PLAYWRIGHT);
+  try{return require('playwright');}catch(e){if(e.code!=='MODULE_NOT_FOUND')throw e;}
+  return require(path.join(os.homedir(),'Documents','Codex','2026-12-04','geshuron-4090-continuation','work','geshuron','node_modules','playwright'));
+}
+async function start(project){
+  const child=spawn(bin,['--project',project],{stdio:['ignore','pipe','inherit'],windowsHide:true});
+  const lines=readline.createInterface({input:child.stdout});
+  const url=await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{child.kill();reject(Error('Maker startup timed out.'));},8000);
+    child.once('error',err=>{clearTimeout(timer);reject(err);});
+    child.once('exit',code=>{clearTimeout(timer);reject(Error('Maker exited '+code));});
+    lines.on('line',line=>{
+      const m=line.match(/http:\/\/127\.0\.0\.1:\d+/);
+      if(m){clearTimeout(timer);resolve(m[0]);}
+    });
+  });
+  return {child,url};
+}
+async function stop(child){
+  if(child.exitCode!==null)return;
+  await new Promise(resolve=>{child.once('exit',resolve);child.kill();});
+}
+(async()=>{
+  const scratch=await fs.mkdtemp(path.join(os.tmpdir(),'speedrun-maker-'));
+  const project=path.join(scratch,'test-scene.json');
+  let server,browser;
+  try{
+    server=await start(project);
+    const startState=await maker.inspect({entry:server.url});
+    const cat=await maker.catalog({entry:server.url});
+    assert.equal(cat.total,100);
+    assert(startState.total>12);
+    const {chromium}=browserModule();
+    browser=await chromium.launch({
+      headless:true,executablePath:process.env.WEBJS_CHROME||
+        (process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined),
+      args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']
+    });
+    const page=await browser.newPage({viewport:{width:1440,height:900}});
+    page.setDefaultTimeout(9000);
+    const issues=[];
+    page.on('pageerror',e=>issues.push(e.message));
+    page.on('console',m=>{if(m.type()==='error')issues.push(m.text());});
+    await page.goto(server.url);
+    await page.waitForFunction(()=>window.speedrunMaker?.readState().ready);
+    assert.equal(await page.title(),'Speedrun Maker');
+    await page.locator('#library-search').fill('condenser');
+    assert.equal(await page.locator('#asset-list button').count(),2);
+    await page.getByRole('button',{name:'Add here'}).click();
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===1);
+    await page.locator('#px').fill('3.75');
+    await page.locator('#properties').getByRole('button',{name:'Apply'}).click();
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===2);
+    await page.locator('#undo').click();
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===3);
+    await page.locator('#redo').click();
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===4);
+    const edit=await maker.apply({entry:server.url,base_revision:4,ops:[
+      {op:'pattern',object:{id:'qa-post',prefab:'bollard',position:[4,0,7]},count:[3,2],spacing:[1.3,1.7]},
+      {op:'snap',id:'condenser-1',target:'homes-east',face:'left',gap:.1}
+    ]});
+    assert.equal(edit.revision,5);assert.equal(edit.changedObjects.length,7);
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===5);
+    await assert.rejects(maker.apply({entry:server.url,base_revision:4,ops:[{op:'clear'}]}),/Stale revision/);
+    await assert.rejects(maker.apply({entry:server.url,base_revision:5,ops:[{op:'remove',id:'ferry'},{op:'add',object:{id:'bad',prefab:'nonsense',position:[0,0,0]}}]}),/Unknown prefab/);
+    assert.equal((await maker.inspect({entry:server.url,query:'ferry'})).matchCount,1);
+    await page.getByRole('button',{name:'Top',exact:true}).click();
+    assert.equal(await page.evaluate(()=>window.speedrunMaker.readState().camera),'top');
+    await page.getByRole('button',{name:'Overlook',exact:true}).click();
+    const pair=await page.evaluate(()=>window.speedrunMaker.capturePair(640,360));
+    function png(s){const b=Buffer.from(s,'base64');assert.equal(b.readUInt32BE(0),0x89504e47);assert.equal(b.readUInt32BE(16),640);assert.equal(b.readUInt32BE(20),360);return b;}
+    assert(!png(pair.color).equals(png(pair.depth)));
+    assert.equal(pair.revision,5);
+    assert.deepEqual(issues,[]);
+    if(screenshot){await fs.mkdir(path.dirname(screenshot),{recursive:true});await page.screenshot({path:screenshot});}
+    await page.setViewportSize({width:430,height:900});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await browser.close();browser=null;
+    await stop(server.child);
+    server=await start(project);
+    const persisted=await maker.inspect({entry:server.url,query:'qa-post'});
+    assert.equal(persisted.revision,5);
+    assert.equal(persisted.matchCount,6);
+    console.log(JSON.stringify({status:'passed',catalog:cat.total,revision:persisted.revision,liveEdit:edit.changedObjects.length,
+      checks:['place','inspector','undo/redo','agent pattern and snap','live diff sync','stale rejection','atomic rollback','camera switch','aligned PNG pair','responsive viewport','restart persistence'],
+      screenshot:screenshot||null},null,2));
+  }finally{
+    if(browser)await browser.close();
+    if(server)await stop(server.child);
+    // The OS-created temporary directory contains the replay project for diagnosis.
+  }
+})().catch(e=>{console.error(e);process.exitCode=1;});

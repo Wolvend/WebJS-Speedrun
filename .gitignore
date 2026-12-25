@@ -1,0 +1,5 @@
+/target/
+/projects/*.json
+/projects/*.tmp
+/artifacts/
+/projects/*.lock
