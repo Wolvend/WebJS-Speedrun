@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap, fs, hash::{DefaultHasher, Hash, Hasher}, io::{self, Write},
+    collections::{BTreeMap, BTreeSet}, fs, hash::{DefaultHasher, Hash, Hasher}, io::{self, Write},
     path::{Path, PathBuf}, sync::OnceLock, time::Instant,
 };
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
@@ -231,19 +231,39 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
 #[derive(Debug, Serialize)]
 struct Instance { id:String, p:V, s:V, r:V, yaw:f32, color:String }
 #[derive(Debug, Serialize)]
-struct Batch { signature:String, shape:String, instances:Vec<Instance> }
+struct Batch {
+    signature: String,
+    shape: String,
+    instances: Vec<Instance>,
+    #[serde(skip)]
+    chunk: Chunk,
+}
 type Batches=BTreeMap<String,Batch>;
-fn compile(objects:&Objects)->Result<Batches>{
-    let mut batches:Batches=BTreeMap::new();
-    for o in objects.values(){
-        let x=(o.position[0]/CHUNK).floor() as i32;
-        let z=(o.position[2]/CHUNK).floor() as i32;
-        for p in &prefab(&o.prefab)?.parts{
-            let key=format!("{x}/{z}/{}",p.shape);
-            let b=batches.entry(key).or_insert_with(||Batch {signature:String::new(),shape:p.shape.clone(),instances:vec![]});
+type Chunk = (i32, i32);
+
+fn object_chunk(object: &Object) -> Chunk {
+    ((object.position[0] / CHUNK).floor() as i32, (object.position[2] / CHUNK).floor() as i32)
+}
+
+fn compile(objects: &Objects, dirty: Option<&BTreeSet<Chunk>>) -> Result<Batches> {
+    let mut batches = Batches::new();
+    for o in objects.values() {
+        let chunk = object_chunk(o);
+        if dirty.is_some_and(|chunks| !chunks.contains(&chunk)) {
+            continue;
+        }
+        let (x, z) = chunk;
+        for p in &prefab(&o.prefab)?.parts {
+            let key = format!("{x}/{z}/{}", p.shape);
+            let b = batches.entry(key).or_insert_with(|| Batch {
+                signature: String::new(),
+                shape: p.shape.clone(),
+                instances: Vec::new(),
+                chunk,
+            });
             b.instances.push(Instance {
-                id:o.id.clone(),p:world_center(o,p),s:p.s.map(|q|q*o.scale),r:p.r,yaw:o.yaw,
-                color:o.color.clone().unwrap_or_else(||p.color.clone()),
+                id: o.id.clone(), p: world_center(o, p), s: p.s.map(|q| q * o.scale), r: p.r,
+                yaw: o.yaw, color: o.color.clone().unwrap_or_else(|| p.color.clone()),
             });
         }
     }
@@ -285,7 +305,7 @@ impl State {
         if project.format!=1 {return Err("Unsupported project format".into());}
         validate_objects(&project.objects)?;
         library::validate_library(&project.assemblies)?;
-        let batches=compile(&project.objects)?;
+        let batches=compile(&project.objects, None)?;
         if !path.exists(){save_project(&path,&project)?;}
         Ok(Self{project,path,batches,undo:vec![],redo:vec![],last_delta:None})
     }
@@ -304,17 +324,38 @@ impl State {
     fn commit(&mut self,mut project:Project,direction:i8)->Result<Value>{
         let start=Instant::now();
         validate_objects(&project.objects)?;
-        let batches=compile(&project.objects)?;
-        project.revision=self.project.revision.checked_add(1).ok_or("Revision limit")?;
-        save_project(&self.path,&project)?;
-        let previous=std::mem::replace(&mut self.project,project);
-        let changes:BTreeMap<_,_>=self.project.objects.iter().filter(|(k,v)|previous.objects.get(*k)!=Some(*v)).collect();
-        let removed:Vec<_>=previous.objects.keys().filter(|k|!self.project.objects.contains_key(*k)).collect();
-        let changed_batches:BTreeMap<_,_>=batches.iter()
-            .filter(|(k,b)|self.batches.get(*k).is_none_or(|a|a.signature!=b.signature)).collect();
-        let removed_batches:Vec<_>=self.batches.keys().filter(|k|!batches.contains_key(*k)).collect();
-        let diff=json!({"objects":changes,"removed":removed,"batches":changed_batches,"removed_batches":removed_batches});
-        self.batches=batches;
+        let changes: BTreeMap<_, _> = project.objects.iter()
+            .filter(|(id, object)| self.project.objects.get(*id) != Some(*object))
+            .collect();
+        let removed: Vec<_> = self.project.objects.keys()
+            .filter(|id| !project.objects.contains_key(*id))
+            .collect();
+        let mut dirty = BTreeSet::new();
+        for (id, object) in &changes {
+            dirty.insert(object_chunk(object));
+            if let Some(previous) = self.project.objects.get(*id) {
+                dirty.insert(object_chunk(previous));
+            }
+        }
+        for id in &removed {
+            dirty.insert(object_chunk(&self.project.objects[*id]));
+        }
+        let rebuilt = if dirty.is_empty() { Batches::new() } else { compile(&project.objects, Some(&dirty))? };
+        project.revision = self.project.revision.checked_add(1).ok_or("Revision limit")?;
+        save_project(&self.path, &project)?;
+        let changed_batches: BTreeMap<_, _> = rebuilt.iter()
+            .filter(|(key, batch)| self.batches.get(*key).is_none_or(|previous| previous.signature != batch.signature))
+            .collect();
+        let removed_batches: Vec<_> = self.batches.iter()
+            .filter(|(key, batch)| dirty.contains(&batch.chunk) && !rebuilt.contains_key(*key))
+            .map(|(key, _)| key)
+            .collect();
+        let diff = json!({"objects": changes, "removed": removed, "batches": changed_batches, "removed_batches": removed_batches});
+        let previous = std::mem::replace(&mut self.project, project);
+        if !dirty.is_empty() {
+            self.batches.retain(|_, batch| !dirty.contains(&batch.chunk));
+            self.batches.extend(rebuilt);
+        }
         match direction{
             -1=>{self.undo.pop(); limited_push(&mut self.redo,previous);}
             1=>{self.redo.pop(); limited_push(&mut self.undo,previous);}
@@ -455,14 +496,27 @@ fn benchmark()->Result<()>{
         project.objects.insert(id.clone(),Object::new(&id,"apartment-stack",[(i%48) as f32*9.,0.,(i/48) as f32*8.]));
     }
     let expected=validate_objects(&project.objects)?;
-    let mut runs=Vec::new();
-    let mut count=0;
-    for _ in 0..11{
-        let t=Instant::now(); let b=compile(&project.objects)?;
-        runs.push(t.elapsed().as_secs_f64()*1000.); count=b.len();
+    let full = compile(&project.objects, None)?;
+    let dirty = BTreeSet::from([object_chunk(&project.objects["benchmark-0"])]);
+    let mut full_ms = Vec::new();
+    let mut chunk_ms = Vec::new();
+    for _ in 0..21 {
+        let start = Instant::now();
+        let compiled = compile(&project.objects, None)?;
+        full_ms.push(start.elapsed().as_secs_f64() * 1000.);
+        std::hint::black_box(compiled);
+        let start = Instant::now();
+        let compiled = compile(&project.objects, Some(&dirty))?;
+        chunk_ms.push(start.elapsed().as_secs_f64() * 1000.);
+        std::hint::black_box(compiled);
     }
-    runs.sort_by(f64::total_cmp);
-    println!("{}",json!({"fixture":"apartment-stack grid","objects":n,"instances":expected,"batches":count,"runs":runs.len(),"compile_median_ms":runs[5],"compile_max_ms":runs[10]}));
+    full_ms.sort_by(f64::total_cmp);
+    chunk_ms.sort_by(f64::total_cmp);
+    println!("{}", json!({
+        "fixture":"apartment-stack grid", "objects":n, "instances":expected, "batches":full.len(),
+        "runs":full_ms.len(), "compile_median_ms":full_ms[10], "compile_p95_ms":full_ms[19],
+        "compile_max_ms":full_ms[20], "one_chunk_median_ms":chunk_ms[10], "one_chunk_p95_ms":chunk_ms[19]
+    }));
     Ok(())
 }
 fn run()->Result<()> {
@@ -535,6 +589,42 @@ mod tests{
         let (lo,_)=bounds(&map["b"]).unwrap();
         assert!((lo[1]-hi[1]-0.12).abs()<0.00001);
     }
+    #[test]
+    fn incremental_batches_match_full_compile() {
+        let file = std::env::temp_dir().join(format!("speedrun-incremental-{}.json", std::process::id()));
+        let _ = fs::remove_file(&file);
+        let mut state = State::open(file.clone(), true).unwrap();
+        let check = |s: &State| {
+            let full = compile(&s.project.objects, None).unwrap();
+            assert_eq!(serde_json::to_value(&s.batches).unwrap(), serde_json::to_value(full).unwrap());
+        };
+        state.edit(Edit { base_revision: 0, ops: vec![
+            Op::Add { object: Object::new("moving", "condenser", [-32.1, 0., -0.1]) },
+            Op::Add { object: Object::new("neighbor", "bench", [-33., 0., -0.2]) },
+            Op::Add { object: Object::new("distant", "bench", [320., 0., 320.]) },
+        ] }).unwrap();
+        check(&state);
+        let old_pointer = state.batches.values().find(|b| b.chunk == (10, 10)).unwrap().instances.as_ptr();
+        let moved = state.edit(Edit { base_revision: 1, ops: vec![Op::Set {
+            id: "moving".into(), position: Some([0., 1., 33.]), yaw: Some(37.),
+            scale: Some(2.), color: Some("#224466".into()),
+        }] }).unwrap();
+        check(&state);
+        assert!(!moved["diff"]["removed_batches"].as_array().unwrap().is_empty());
+        assert_eq!(old_pointer, state.batches.values().find(|b| b.chunk == (10, 10)).unwrap().instances.as_ptr());
+        let recipe = state.edit(Edit { base_revision: 2, ops: vec![Op::Remember {
+            id: "sample".into(), name: "Sample".into(), ids: vec!["moving".into()],
+        }] }).unwrap();
+        assert!(recipe["diff"]["batches"].as_object().unwrap().is_empty());
+        state.edit(Edit { base_revision: 3, ops: vec![Op::Clear] }).unwrap();
+        check(&state);
+        state.history(AtRevision { base_revision: 4 }, -1).unwrap();
+        check(&state);
+        state.history(AtRevision { base_revision: 5 }, 1).unwrap();
+        check(&state);
+        fs::remove_file(file).unwrap();
+    }
+
     #[test] fn batch_atomic_and_reload(){
         let file=std::env::temp_dir().join(format!("speedrun-maker-test-{}.json",std::process::id()));
         let _=fs::remove_file(&file);
