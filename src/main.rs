@@ -364,7 +364,7 @@ impl State {
         }
         Ok(json!({"revision":self.project.revision,"diff":diff,"stats":self.stats(),"undo":!self.undo.is_empty(),"redo":!self.redo.is_empty(),"commit_ms":start.elapsed().as_secs_f64()*1000.}))
     }
-    fn edit(&mut self,e:Edit)->Result<Value>{
+    fn prepare(&self,e:Edit)->Result<Project>{
         self.check_revision(e.base_revision)?;
         if e.ops.is_empty()||e.ops.len()>256{return Err("Use 1 to 256 ops per batch".into());}
         let mut next=self.project.clone();
@@ -377,6 +377,10 @@ impl State {
                 other => apply(&mut next.objects,other)?,
             }
         }
+        Ok(next)
+    }
+    fn edit(&mut self,e:Edit)->Result<Value>{
+        let next=self.prepare(e)?;
         self.commit(next,0)
     }
     fn history(&mut self,e:AtRevision,direction:i8)->Result<Value>{
@@ -490,6 +494,22 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
     if req.method()!=&Method::Post || request_header(&req,"x-speedrun-maker")!=Some("1") ||
         !request_header(&req,"content-type").is_some_and(|v|v.starts_with("application/json")){
         json_response(req,403,json!({"error":"Native edits require JSON and the maker header."}));return;
+    }
+    if url=="/api/draft" {
+        let result=body::<Edit>(&mut req).and_then(|edit|{
+            let next=state.prepare(edit)?;
+            validate_objects(&next.objects)?;
+            let changed:Objects=next.objects.into_iter()
+                .filter(|(id,o)|state.project.objects.get(id)!=Some(o)).collect();
+            let parts=validate_objects(&changed)?;
+            if parts>24000 {return Err("Preview exceeds 24,000 primitives".into());}
+            Ok(json!({"batches":compile(&changed,None)?,"objects":changed.len(),"parts":parts}))
+        });
+        match result {
+            Ok(data)=>json_response(req,200,data),
+            Err(error)=>json_response(req,422,json!({"error":error})),
+        }
+        return;
     }
     let base=state.project.revision;
     let result=match url.as_str(){

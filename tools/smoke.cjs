@@ -57,6 +57,16 @@ async function stop(child){
     await page.goto(server.url);
     await page.waitForFunction(()=>window.speedrunMaker?.readState().ready);
     assert.equal(await page.title(),'Speedrun Maker');
+    await page.keyboard.press('Control+k');
+    await page.selectOption('#domain','Objects');
+    await page.fill('#lookup','homes-west');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>window.speedrunMaker.readState().selected==='homes-west');
+    await page.click('#menus summary:text-is("View")');
+    await page.click('#menus button:text-is("Focus mode")');
+    assert(await page.locator('.library').isHidden());
+    await page.keyboard.press('Escape');
+    await page.click('[data-view=overlook]');
     await page.locator('#library-search').fill('hvac');
     await page.waitForFunction(()=>document.querySelector('.asset b')?.textContent.toLowerCase().includes('condenser'));
     await page.waitForFunction(()=>document.querySelector('.asset img')?.naturalWidth===112);
@@ -114,16 +124,40 @@ async function stop(child){
     assert.equal(pair.revision,5);
     assert.deepEqual(issues,[]);
     if(screenshot){await fs.mkdir(path.dirname(screenshot),{recursive:true});await page.screenshot({path:screenshot});}
+    await page.evaluate(()=>window.speedrunMaker.select('condenser-1'));
+    await page.click('[data-tool=array]');
+    await page.fill('#rows','2');
+    await page.waitForFunction(()=>document.querySelector('#draft-status').textContent.startsWith('7 changed'));
+    assert.equal((await maker.inspect({entry:server.url})).revision,5);
+    await page.click('#commit-draft');
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===6);
+    await page.click('#undo');
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===7);
+    await page.click('[data-tool=snap]');
+    await page.fill('#destination','bridge');
+    await page.waitForFunction(()=>document.querySelector('#draft-status').textContent.startsWith('1 changed'));
+    await page.click('#discard');
+    assert.equal((await maker.inspect({entry:server.url})).revision,7);
+    await page.click('[data-tool=move]');
+    await page.mouse.move(710,653);
+    await page.mouse.down();
+    await page.mouse.move(755,665,{steps:5});
+    await page.mouse.up();
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===8);
+    assert.equal(await page.evaluate(()=>window.speedrunMaker.readState().selected),'ferry');
+    await page.click('#undo');
+    await page.waitForFunction(()=>window.speedrunMaker.readState().revision===9);
+    assert.deepEqual(issues,[]);
     await page.setViewportSize({width:430,height:900});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await browser.close();browser=null;
     await stop(server.child);
     server=await start(project);
     const persisted=await maker.inspect({entry:server.url,query:'qa-post'});
-    assert.equal(persisted.revision,5);
+    assert.equal(persisted.revision,9);
     assert.equal(persisted.matchCount,6);
     console.log(JSON.stringify({status:'passed',catalog:cat.total,revision:persisted.revision,liveEdit:edit.changedObjects.length,
-      checks:['place','inspector','undo/redo','agent pattern and snap','live diff sync','stale rejection','atomic rollback','camera switch','aligned PNG pair','responsive viewport','restart persistence'],
+      checks:['palette','focus','array preview and undo','snap discard','move drag','place','inspector','undo/redo','agent pattern and snap','live diff sync','stale rejection','atomic rollback','camera switch','aligned PNG pair','responsive viewport','restart persistence'],
       screenshot:screenshot||null},null,2));
   }finally{
     if(browser)await browser.close();

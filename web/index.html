@@ -7,9 +7,18 @@
 <body>
 <header class="top">
   <div class="brand"><span class="mark" aria-hidden="true">◆</span><div><strong>Speedrun Maker</strong><small>SCENE EDITOR</small></div></div>
+  <nav id="menus" aria-label="Workspace menus"></nav>
+  <button id="find">Search <kbd>Ctrl K</kbd></button>
   <div class="file"><span class="dot"></span><span id="project-name">Floodgate</span><span class="slash">/</span><span id="revision">Loading</span></div>
   <nav aria-label="Project actions"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="ai-open">AI view</button><button id="export-project">Project JSON</button><button class="accent" id="export-guides">Export guides</button></nav>
 </header>
+<dialog id="palette" aria-label="Search workspace">
+  <div class="pane-head"><h2>Search workspace</h2><button id="dismiss">Close</button></div>
+  <div class="query"><select id="domain" aria-label="Search in"><option>Commands</option><option>Objects</option><option>Models</option></select>
+  <input id="lookup" type="search" aria-label="Search workspace" placeholder="Find a tool"></div>
+  <div id="matches"></div>
+  <small>↑ ↓ Browse · Enter Choose · Esc Close</small>
+</dialog>
 <main class="workspace">
   <aside class="library" aria-label="Model library">
     <div class="pane-head"><div><span class="eyebrow">BUILD</span><h1>Model library</h1></div><output id="catalog-count">0</output></div>
@@ -20,13 +29,35 @@
   </aside>
   <section class="stage" aria-label="3D viewport">
     <div id="view"></div>
+    <nav class="rail" aria-label="Scene tools">
+      <button data-tool="orbit" aria-pressed="true">Orbit <kbd>1</kbd></button>
+      <button data-tool="move">Move <kbd>2</kbd></button>
+      <button data-tool="array">Array <kbd>3</kbd></button>
+      <button data-tool="snap">Snap <kbd>4</kbd></button>
+    </nav>
+    <form id="draft" hidden>
+      <strong id="source"></strong>
+      <div id="array-fields">
+        <label>Columns<input id="cols" type="number" min="1" max="32" value="4"></label>
+        <label>Rows<input id="rows" type="number" min="1" max="32" value="1"></label>
+        <label>X step · m<input id="dx" type="number" step="any" value="3"></label>
+        <label>Z step · m<input id="dz" type="number" step="any" value="3"></label>
+      </div>
+      <div id="snap-fields">
+        <label>Target<input id="destination" placeholder="Pick in viewport" list="targets"></label><datalist id="targets"></datalist>
+        <label>Face<select id="face"><option>top</option><option>left</option><option>right</option><option>front</option><option>back</option><option>bottom</option></select></label>
+        <label>Gap · m<input id="gap" type="number" min="0" max="100" step="any" value="0"></label>
+      </div>
+      <output id="draft-status"></output>
+      <div><button type="button" id="discard">Discard</button> <button class="accent" id="commit-draft">Apply preview</button></div>
+    </form>
     <div class="viewport-top">
       <div class="modes" aria-label="Camera views"><button data-view="overlook" aria-pressed="true">Overlook</button><button data-view="street" aria-pressed="false">Street</button><button data-view="top" aria-pressed="false">Top</button></div>
       <div class="modes"><select id="quality" aria-label="Viewport quality"><option value="auto">Auto</option><option value="eco">Eco</option><option value="high">High</option></select><button id="grid" aria-pressed="true">Grid</button><button id="frame">Frame <kbd>F</kbd></button></div>
     </div>
     <div id="placement" class="toast" hidden></div>
     <div class="viewport-bottom"><span id="counts" class="tag">Loading scene</span><span class="tag controls">Drag orbit · Shift pan · Scroll zoom</span></div>
-    <form id="command-form" class="command"><label for="command">Command</label><input id="command" autocomplete="off" placeholder="Try grid bollard 5 2 2 3"><kbd>Ctrl K</kbd><button type="submit">Run</button></form>
+    <form id="command-form" class="command"><label for="command">Command</label><input id="command" autocomplete="off" placeholder="Try grid bollard 5 2 2 3"><button type="submit">Run</button></form>
   </section>
   <aside class="inspector" aria-label="Scene and inspector">
     <div class="pane-head"><div><span class="eyebrow">EDIT</span><h2>Scene</h2></div><button id="add-origin" class="quiet">Add here</button></div>
@@ -44,10 +75,7 @@
         <div class="object-buttons"><button type="submit" class="accent">Apply</button><button type="button" id="duplicate">Duplicate</button><button type="button" id="remove">Remove</button></div>
       </form>
     </section>
-    <div class="pane-foot" id="status" role="status">Connecting to Rust scene engine…</div>
-  </aside>
-</main>
-<dialog id="ai-panel" aria-labelledby="ai-title">
+<section hidden id="ai-panel" aria-labelledby="ai-title">
   <div class="pane-head"><h2 id="ai-title">AI view</h2><button id="ai-close" aria-label="Close AI view">Close</button></div>
   <div class="ai-tools">
     <select id="scope" aria-label="Preview scope"><option value="scene">Whole scene</option><option value="object">Selection</option></select>
@@ -60,6 +88,10 @@
   <label for="brief">Edit request</label>
   <textarea id="brief" rows="3" maxlength="800" placeholder="Move the ferry closer to the pier. Keep the bridge clear."></textarea>
   <div class="pane-head"><button id="ai-refresh">Refresh</button><button id="ai-copy" class="accent">Copy AI brief</button></div>
-</dialog>
+</section>
+    <div class="pane-foot" id="status" role="status">Connecting to Rust scene engine…</div>
+  </aside>
+</main>
+
 <script src="/vendor/three.min.js"></script><script src="/app.js"></script>
 </body></html>
