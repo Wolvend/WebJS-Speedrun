@@ -26,7 +26,7 @@ Open the printed loopback URL. A new project starts with the canal layout. Add `
 
 Example shortcuts: `place air conditioner`, `add condenser 2 1 4`, `grid bollard 4 3 2 3`, `district`, `snap condenser-1 homes-west right`. The command field also accepts a JSON array of typed operations. Guide export produces synchronized RGB and linear depth PNGs with a camera manifest.
 
-## Agent entry points
+## Trusted local HTTP and CLI
 
 - `GET /api/health` identifies the local engine.
 - `GET /api/catalog` returns 100 IDs, categories, primitive counts and bounds.
@@ -36,6 +36,20 @@ Example shortcuts: `place air conditioner`, `add condenser 2 1 4`, `grid bollard
 - `GET /api/project` retrieves the native project representation.
 
 Local mutations use `Content-Type: application/json` and `X-Speedrun-Maker: 1`. See the examples in [agent editing](AGENT-EDITING.md) or use `node tools/maker-client.cjs`. The editor exposes `window.speedrunMaker` for inspecting state, applying operations and capturing the active camera.
+
+## Virtual Maker MCP
+
+Run the native executable as a stdio server with an explicit Maker project file:
+
+```powershell
+codex mcp add webjs-maker -- C:/path/to/speedrun-maker.exe --mcp --project C:/path/to/projects/virtual.json
+```
+
+The stdio tools operate only on the project chosen by this trusted launch command. They expose catalog search, scene inspection, atomic edits, undo/redo and the bound preview address. Tool arguments cannot select another file or URL, execute shell commands, call arbitrary HTTP endpoints or access provider credentials. The Rust process owns the scene and its matching loopback viewport. [Trust boundary and verification](SECURITY.md).
+
+## Agent guidance
+
+Use the [agent mission prompt](AGENT-MISSION.md) when assigning scene or engine work. The [50-item roadmap](SPEEDRUN-50.md) covers iteration, visual quality, token use, engine performance, and screenshot grounding.
 
 ## Verify
 

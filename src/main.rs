@@ -7,6 +7,7 @@ use std::{
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 mod library;
+mod mcp;
 
 const MAX_OBJECTS: usize = 12_000;
 const MAX_PARTS: usize = 120_000;
@@ -468,16 +469,20 @@ fn run()->Result<()> {
     let mut args=std::env::args().skip(1);
     let mut port=0u16;
     let mut empty=false;
+    let mut virtual_mcp=false;
+    let mut project_set=false;
     let mut path=PathBuf::from("projects/floodgate.json");
     while let Some(arg)=args.next(){
         match arg.as_str(){
             "--port"=>port=args.next().ok_or("Missing port")?.parse().map_err(|_|"Invalid port")?,
-            "--project"=>path=PathBuf::from(args.next().ok_or("Missing project path")?),
+            "--project"=>{path=PathBuf::from(args.next().ok_or("Missing project path")?);project_set=true;}
             "--benchmark"=>return benchmark(),
             "--empty"=>empty=true,
+            "--mcp"=>virtual_mcp=true,
             _=>return Err(format!("Unknown option {arg}")),
         }
     }
+    if virtual_mcp&&!project_set{return Err("Virtual MCP requires an explicitly pinned --project path.".into());}
     if let Some(parent)=path.parent().filter(|p|!p.as_os_str().is_empty()){fs::create_dir_all(parent).map_err(|e|e.to_string())?;}
     let filename=path.file_name().and_then(|x|x.to_str()).ok_or("Expected a project file path")?;
     let lock_path=path.with_file_name(format!("{filename}.lock"));
@@ -486,10 +491,24 @@ fn run()->Result<()> {
     let mut state=State::open(path,empty)?;
     let server=Server::http(("127.0.0.1",port)).map_err(|e|e.to_string())?;
     let host=server.server_addr().to_ip().ok_or("Missing loopback address")?.to_string();
-    println!("Speedrun Maker http://{host}");
-    io::stdout().flush().map_err(|e|e.to_string())?;
-    for req in server.incoming_requests(){handle(req,&mut state,&host);}
-    Ok(())
+    if virtual_mcp {
+        use std::sync::{Arc, Mutex};
+        let scene=Arc::new(Mutex::new(state));
+        let browser=Arc::clone(&scene);
+        let address=host.clone();
+        std::thread::spawn(move||{
+            for req in server.incoming_requests(){
+                if let Ok(mut state)=browser.lock(){handle(req,&mut state,&address);}
+            }
+        });
+        eprintln!("Speedrun Maker virtual scene http://{host}");
+        mcp::serve(scene,&host)
+    } else {
+        println!("Speedrun Maker http://{host}");
+        io::stdout().flush().map_err(|e|e.to_string())?;
+        for req in server.incoming_requests(){handle(req,&mut state,&host);}
+        Ok(())
+    }
 }
 fn main(){
     if let Err(e)=run(){eprintln!("{e}");std::process::exit(1);}

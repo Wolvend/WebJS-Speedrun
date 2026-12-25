@@ -74,34 +74,7 @@ async function history({entry,base_revision,action}){
   const v=await request(host,'/api/'+action,{base_revision});
   return compact(v);
 }
-function definitions(runtime){
-  const text=description=>({type:'string',description});
-  const schema=(fields,required)=>({type:'object',properties:fields,required,additionalProperties:false});
-  const entry=text('Running Speedrun Maker http://127.0.0.1:PORT URL.');
-  const rev={type:'integer',minimum:0,description:'Revision returned by maker_inspect.'};
-  return [
-    ['maker_catalog','Search a ranked shortlist of built-in prefabs and saved assemblies. Returns five matches by default.',schema({entry,query:text('Optional name, category or prefab ID.'),limit:{type:'integer',minimum:1,maximum:24}},['entry']),catalog],
-    ['maker_inspect','Read the current native scene revision and find object transforms by ID or prefab.',schema({entry,query:text('Optional object query.'),limit:{type:'integer',minimum:1,maximum:300}},['entry']),inspect],
-    ['maker_apply','Apply an atomic typed Rust scene batch and optionally return a fresh viewport screenshot.',schema({entry,base_revision:rev,ops:{type:'array',minItems:1,maxItems:256,items:{type:'object'},description:'Operations: add, set, remove, duplicate, pattern, snap, remember, import_assembly, stamp or clear. Inspect AGENT-EDITING.md for field shapes.'},preview:{type:'boolean'}},['entry','base_revision','ops']),async args=>{
-      const committed=await apply(args);
-      if(!args.preview)return committed;
-      try{const frame=await runtime.observe({entry:args.entry,width:1200,height:760});return {result:{...committed,preview:frame.result},image:frame.image};}
-      catch(e){return {...committed,previewError:e.message};}
-    }],
-    ['maker_look','See one model at a pinned revision. Returns a small three-view JPEG and the exact transform, bounds and primitive count.',schema({entry,id:text('Scene object ID to isolate.'),revision:rev},['entry','id']),async args=>{
-      await confirmed(args.entry);
-      if(typeof args.id!=='string'||args.id.length>64)throw Error('Use an exact scene object ID.');
-      return runtime.withPage({entry:origin(args.entry),width:720,height:510},async(page,issues)=>{
-        const packet=await page.evaluate(({id,revision})=>window.speedrunMaker.lookPacket(id,revision),args);
-        const {jpeg,...result}=packet;
-        return {result:{...result,issues},image:Buffer.from(jpeg,'base64')};
-      });
-    }],
-    ['maker_copy_assembly','Transfer a saved assembly directly between two local Maker projects. The tool only returns a summary.',schema({source:text('Source Maker URL.'),entry,id:text('Saved source assembly ID.'),new_id:text('Optional renamed destination ID.'),base_revision:rev},['source','entry','id','base_revision']),copyAssembly],
-    ['maker_history','Undo or redo a native revision. The resulting scene gets a new revision number.',schema({entry,base_revision:rev,action:{type:'string',enum:['undo','redo']}},['entry','base_revision','action']),history]
-  ];
-}
-module.exports={catalog,inspect,apply,history,copyAssembly,definitions};
+module.exports={catalog,inspect,apply,history,copyAssembly};
 if(require.main===module){
   (async()=>{
     const [mode,entry,extra]=process.argv.slice(2);

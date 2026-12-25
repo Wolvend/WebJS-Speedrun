@@ -1,0 +1,175 @@
+//! Stdio tools over the one scene owned by this Maker process.
+use super::*;
+use std::io::{BufRead, BufReader};
+use std::sync::{Arc, Mutex};
+
+const MAX_LINE: u64 = 1_000_000;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Find {
+    #[serde(default)] query: String,
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HistoryRequest { base_revision:u64, action:HistoryAction }
+#[derive(Deserialize)]
+#[serde(rename_all="snake_case")]
+enum HistoryAction { Undo, Redo }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Preview { id:Option<String>, revision:Option<u64> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolCall { name:String, #[serde(default="empty")] arguments:Value }
+fn empty()->Value {json!({})}
+fn schema(properties:Value,required:&[&str])->Value {
+    json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
+}
+
+fn tools()->Value{
+    let query=json!({"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":24}});
+    let inspect=json!({"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":48}});
+    json!({"tools":[
+        {"name":"maker_catalog","description":"Find a compact shortlist of prefabs and assemblies in this virtual scene.","inputSchema":schema(query,&[])},
+        {"name":"maker_inspect","description":"Read the revision and a bounded list of objects in this virtual scene.","inputSchema":schema(inspect,&[])},
+        {"name":"maker_edit","description":"Apply a typed revision-pinned batch to this virtual scene. Use add, set, remove, duplicate, pattern, snap, remember, import_assembly, stamp or clear.","inputSchema":schema(json!({"base_revision":{"type":"integer","minimum":0},"ops":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object"}}}),&["base_revision","ops"])},
+        {"name":"maker_history","description":"Undo or redo a revision in this virtual scene.","inputSchema":schema(json!({"base_revision":{"type":"integer","minimum":0},"action":{"enum":["undo","redo"],"type":"string"}}),&["base_revision","action"])},
+        {"name":"maker_preview","description":"Get the bound Maker preview address and optional object bounds for this revision.","inputSchema":schema(json!({"id":{"type":"string","maxLength":64},"revision":{"type":"integer","minimum":0}}),&[])}
+    ]})
+}
+fn compact(r:&Value)->Value{
+    let changed=r["diff"]["objects"].as_object();
+    let removed=r["diff"]["removed"].as_array();
+    json!({"revision":r["revision"],"stats":r["stats"],"undo":r["undo"],"redo":r["redo"],
+        "changed_count":changed.map_or(0,|m|m.len()),"removed_count":removed.map_or(0,|a|a.len()),
+        "changed_ids":changed.into_iter().flat_map(|m|m.keys()).take(8).collect::<Vec<_>>(),
+        "dirty_batches":r["diff"]["batches"].as_object().map_or(0,|m|m.len()),"commit_ms":r["commit_ms"]})
+}
+fn parse<T:for<'a>Deserialize<'a>>(v:Value)->Result<T>{
+    serde_json::from_value(v).map_err(|e|e.to_string())
+}
+fn find_args(args:Value)->Result<Find>{
+    let a:Find=parse(args)?;
+    if a.query.chars().count()>240{return Err("Use a short query.".into());}
+    Ok(a)
+}
+fn expire_delta(state:&mut State, previous:u64, result:&Value)->Result<()>{
+    state.last_delta=Some((previous,serde_json::to_vec(result).map_err(|e|e.to_string())?));
+    Ok(())
+}
+fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
+    match call.name.as_str(){
+        "maker_catalog"=>{
+            let a=find_args(call.arguments)?;
+            Ok(library::search(&s.project,&a.query,a.limit.unwrap_or(5).clamp(1,24)))
+        }
+        "maker_inspect"=>{
+            let a=find_args(call.arguments)?;
+            Ok(library::object_search(&s.project,&a.query,a.limit.unwrap_or(12).clamp(1,48)))
+        }
+        "maker_edit"=>{
+            let e:Edit=parse(call.arguments)?;
+            let prior=s.project.revision;
+            let r=s.edit(e)?;
+            expire_delta(s,prior,&r)?;
+            Ok(compact(&r))
+        }
+        "maker_history"=>{
+            let h:HistoryRequest=parse(call.arguments)?;
+            let prior=s.project.revision;
+            let direction=match h.action{HistoryAction::Undo=>-1,HistoryAction::Redo=>1};
+            let r=s.history(AtRevision{base_revision:h.base_revision},direction)?;
+            expire_delta(s,prior,&r)?;
+            Ok(compact(&r))
+        }
+        "maker_preview"=>{
+            let a:Preview=parse(call.arguments)?;
+            if let Some(revision)=a.revision{s.check_revision(revision)?;}
+            let view=format!("http://{host}");
+            if let Some(id)=a.id {
+                let o=s.project.objects.get(&id).ok_or("Unknown object in this scene.")?;
+                let (min,max)=bounds(o)?;
+                return Ok(json!({"viewport":view,"revision":s.project.revision,"object":o,"bounds":{"min":min,"max":max}}));
+            }
+            Ok(json!({"viewport":view,"revision":s.project.revision,"stats":s.stats()}))
+        }
+        _=>Err("Unknown virtual scene tool.".into()),
+    }
+}
+
+fn text_result(r:Result<Value>)->Value{
+    match r {
+        Ok(data)=>json!({"content":[{"type":"text","text":data.to_string()}],"isError":false}),
+        Err(error)=>json!({"content":[{"type":"text","text":error}],"isError":true}),
+    }
+}
+fn rpc_error(id:&Value,code:i32,message:&str)->Value {
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
+}
+fn respond(request:Value,state:&Arc<Mutex<State>>,host:&str)->Option<Value>{
+    let id=request.get("id")?.clone();
+    if request["jsonrpc"]!="2.0" {return Some(rpc_error(&id,-32600,"Invalid JSON-RPC request."));}
+    let result=match request["method"].as_str(){
+        Some("initialize")=>{
+            let v=request["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18");
+            let version=if ["2024-11-05","2025-03-26","2025-06-18"].contains(&v){v}else{"2025-06-18"};
+            json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"speedrun-maker-virtual","version":"0.2.0"}})
+        }
+        Some("ping")=>json!({}),
+        Some("tools/list")=>tools(),
+        Some("tools/call")=>{
+            let args=request["params"].clone();
+            text_result(parse(args).and_then(|call|{
+                let mut scene=state.lock().map_err(|_|"Scene lock unavailable.")?;
+                dispatch(call,&mut scene,host)
+            }))
+        }
+        _=>return Some(rpc_error(&id,-32601,"Unsupported MCP method.")),
+    };
+    Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
+}
+
+pub(super) fn serve(state:Arc<Mutex<State>>,host:&str)->Result<()> {
+    let mut input=BufReader::new(io::stdin().lock());
+    let mut out=io::stdout().lock();
+    loop{
+        let mut line=Vec::with_capacity(512);
+        let n=input.by_ref().take(MAX_LINE+1).read_until(b'\n',&mut line).map_err(|e|e.to_string())?;
+        if n==0 {return Ok(());}
+        if n as u64>MAX_LINE{return Err("Virtual MCP message exceeds 1 MB.".into());}
+        if line.iter().all(u8::is_ascii_whitespace) {continue;}
+        let response=match serde_json::from_slice::<Value>(&line){
+            Ok(v)=>respond(v,&state,host),
+            Err(_)=>Some(rpc_error(&Value::Null,-32700,"Invalid JSON.")),
+        };
+        if let Some(v)=response {
+            serde_json::to_writer(&mut out,&v).map_err(|e|e.to_string())?;
+            out.write_all(b"\n").and_then(|_|out.flush()).map_err(|e|e.to_string())?;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn virtual_tools_have_no_ambient_execution() {
+        let file=std::env::temp_dir().join(format!("speedrun-mcp-test-{}.json",std::process::id()));
+        let _=fs::remove_file(&file);
+        let mut scene=State::open(file.clone(),true).unwrap();
+        for (name,arguments) in [
+            ("shell",json!({"command":"echo nope"})),
+            ("maker_inspect",json!({"entry":"http://127.0.0.1:9"})),
+            ("maker_edit",json!({"base_revision":0,"ops":[{"op":"exec","command":"echo nope"}]})),
+            ("maker_preview",json!({"path":"elsewhere"})),
+            ("maker_edit",json!({"base_revision":0,"ops":[{"op":"clear"}],"project":"elsewhere"}))
+        ]{assert!(dispatch(ToolCall{name:name.into(),arguments}, &mut scene,"127.0.0.1:1").is_err());}
+        assert_eq!(scene.project.revision,0);
+        assert!(scene.project.objects.is_empty());
+        let r=dispatch(ToolCall {name:"maker_edit".into(),arguments:json!({"base_revision":0,"ops":[
+            {"op":"add","object":{"id":"bench-1","prefab":"bench","position":[0.,0.,0.]}}
+        ]})}, &mut scene,"127.0.0.1:1").unwrap();
+        assert_eq!(r["revision"],1);
+        fs::remove_file(file).unwrap();
+    }
+}
