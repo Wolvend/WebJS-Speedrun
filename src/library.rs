@@ -76,15 +76,50 @@ pub(super) fn stamp(project: &mut Project, p: Placement) -> Result<()> {
     Ok(())
 }
 
-fn terms(query: &str) -> Vec<String> {
-    query.split(|c: char| !c.is_alphanumeric()).filter(|s| !s.is_empty()).take(8).map(|term| {
-        match term.to_ascii_lowercase().as_str() {
-            "ac" | "hvac" | "conditioner" => "condenser".into(),
-            "dock" => "pier".into(),
-            "stairs" => "stair".into(),
-            other => other.to_owned(),
+// Related terms are weak matches. Exact IDs and names always score higher.
+fn related(id: &str, word: &str) -> bool {
+    static INDEX: OnceLock<BTreeMap<&str, Vec<&str>>> = OnceLock::new();
+    let index = INDEX.get_or_init(|| {
+        let mut index: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for (words, assets) in [
+            ("ac hvac air conditioner cooling aircon", "condenser twin-condenser fan-grille compressor"),
+            ("apartment residential housing flats home", "apartment-stack twin-tower balcony curtain-window"),
+            ("skyscraper skyline highrise", "twin-tower apartment-stack"),
+            ("facade exterior", "wall-panel window-bay door-bay corner-bay balcony"),
+            ("hallway passage tunnel", "corridor catwalk"),
+            ("stairs staircase steps", "stair-flight pool-stairs"),
+            ("dock harbor harbour marina port quay", "pier ferry-stop ferry mooring-ring rope"),
+            ("boat ship watercraft", "ferry"),
+            ("rail train transit tracks", "rail-track railway-pier elevated-platform"),
+            ("street lighting light lamp", "street-lamp floodlight service-lantern"),
+            ("seat seating sit", "chair bench stool"),
+            ("office workspace", "desk chair shelf cabinet"),
+            ("storage container", "cabinet shelf tool-crate barrel"),
+            ("garden greenery vegetation plants", "rooftop-garden potted-palm palm hedge shrub planter-bed small-tree citrus-tree reed-cluster"),
+            ("tropical jungle", "palm potted-palm citrus-tree"),
+            ("power electric electricity", "transformer substation meter-box cable-tray"),
+            ("plumbing pipes hydraulic", "elbow-pipe drain-pipe valve pump pressure-vessel"),
+            ("ventilation vents", "vent-stack duct fan-grille"),
+            ("construction road safety", "traffic-cone safety-barrier road-sign bollard"),
+            ("person people npc figure character", "human-scale mannequin maintenance-worker ferry-pilot diver cyborg-operator security-guard technician dock-worker silhouette"),
+            ("robot android cyberpunk", "cyborg-operator"),
+            ("underwater abyss submarine", "diver circular-hatch observation-window pool-bulkhead"),
+            ("pool liminal aquatic", "waterpark-hall pool-stairs tiled-column flooded-basin water-plane"),
+            ("flood drainage canal", "floodgate canal-wall floodwall-overlook storm-inlet pump-room flooded-basin"),
+            ("medical hospital", "clinic-intake bed trolley"),
+        ] {
+            for word in words.split_whitespace() {
+                index.entry(word).or_default().extend(assets.split_whitespace());
+            }
         }
-    }).collect()
+        index
+    });
+    index.get(word).is_some_and(|ids| ids.contains(&id))
+}
+
+fn terms(query: &str) -> Vec<String> {
+    query.split(|c: char| !c.is_alphanumeric()).filter(|s| !s.is_empty()).take(8)
+        .map(str::to_ascii_lowercase).collect()
 }
 fn score(id: &str, name: &str, category: &str, words: &[String]) -> Option<usize> {
     let id = id.to_ascii_lowercase();
@@ -92,8 +127,13 @@ fn score(id: &str, name: &str, category: &str, words: &[String]) -> Option<usize
     let category = category.to_lowercase();
     words.iter().try_fold(0, |sum, word| {
         let w = word.as_str();
-        let weight = if id == w { 18 } else if id.starts_with(w) { 9 } else if id.contains(w) { 5 }
-        else if name.contains(w) { 4 } else if category.contains(w) { 2 } else { return None; };
+        let weight = if id == w { 18 }
+        else if matches!((w, id.as_str()), ("ac" | "hvac" | "conditioner", "condenser") | ("dock", "pier") | ("stairs", "stair-flight")) { 14 }
+        else if w.len() <= 2 && related(&id,w) { 6 }
+        else if w == "ac" { return None; }
+        else if id.starts_with(w) { 9 } else if id.contains(w) { 5 }
+        else if name.contains(w) { 4 } else if category.contains(w) { 2 }
+        else if related(&id,w) { 1 } else { return None; };
         Some(sum + weight)
     })
 }

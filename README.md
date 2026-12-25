@@ -47,6 +47,20 @@ codex mcp add webjs-maker -- C:/path/to/speedrun-maker.exe --mcp --project C:/pa
 
 The stdio tools operate only on the project chosen by this trusted launch command. They expose catalog search, scene inspection, atomic edits, undo/redo and the bound preview address. Tool arguments cannot select another file or URL, execute shell commands, call arbitrary HTTP endpoints or access provider credentials. The Rust process owns the scene and its matching loopback viewport. [Trust boundary and verification](SECURITY.md).
 
+### Fast visual iteration
+
+The Rust CPU renderer returns a JPEG alongside the usual MCP text. It uses oriented boxes for layout and placement. Check curved surfaces, lighting and materials in WebGL. The preview needs no browser, GPU or provider call. Model-side image processing may still incur charges.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| maker_catalog | `{"query":"air conditioner","sheet":true}` | Up to five 112x112 independently framed models in match order. Check size_m for scale. |
+| maker_preview | `{"view":"iso"}` | Auto-framed 320x208 scene with up to six visible IDs by pixel area |
+| maker_preview | `{"view":"front","id":"homes-west","revision":3}` | Isolated object from world -Z. A stale revision fails. |
+| maker_preview | `{"view":"top","since":3}` | Skip the image at revision 3. Reuse since only for the same scene, view and object. |
+| maker_edit | `{"base_revision":3,"ops":[{"op":"set","id":"ferry","yaw":15}],"view":"iso"}` | Commit and see the scene in one call. A preview_error after success means the edit already committed. |
+
+Search uses local word associations. Try HVAC, seating, tropical, hospital, underwater or skyline. Omit sheet and view for text-only replies.
+
 ## Agent guidance
 
 Use the [agent mission prompt](AGENT-MISSION.md) when assigning scene or engine work. The [50-item roadmap](SPEEDRUN-50.md) covers iteration, visual quality, token use, engine performance, and screenshot grounding.

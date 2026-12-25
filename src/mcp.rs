@@ -18,7 +18,7 @@ struct HistoryRequest { base_revision:u64, action:HistoryAction }
 enum HistoryAction { Undo, Redo }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Preview { id:Option<String>, revision:Option<u64> }
+struct Preview { id:Option<String>, revision:Option<u64>, view:Option<vision::View>, since:Option<u64> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ToolCall { name:String, #[serde(default="empty")] arguments:Value }
@@ -28,14 +28,14 @@ fn schema(properties:Value,required:&[&str])->Value {
 }
 
 fn tools()->Value{
-    let query=json!({"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":24}});
+    let query=json!({"sheet":{"type":"boolean","description":"Show up to five models left to right in match order."},"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":24}});
     let inspect=json!({"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":48}});
     json!({"tools":[
         {"name":"maker_catalog","description":"Find a compact shortlist of prefabs and assemblies in this virtual scene.","inputSchema":schema(query,&[])},
         {"name":"maker_inspect","description":"Read the revision and a bounded list of objects in this virtual scene.","inputSchema":schema(inspect,&[])},
-        {"name":"maker_edit","description":"Apply a typed revision-pinned batch to this virtual scene. Use add, set, remove, duplicate, pattern, snap, remember, import_assembly, stamp or clear.","inputSchema":schema(json!({"base_revision":{"type":"integer","minimum":0},"ops":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object"}}}),&["base_revision","ops"])},
+        {"name":"maker_edit","description":"Set view to iso, top or front for an inline construction image. Apply a typed revision-pinned batch to this virtual scene. Use add, set, remove, duplicate, pattern, snap, remember, import_assembly, stamp or clear.","inputSchema":schema(json!({"view":{"enum":["iso","top","front"]},"base_revision":{"type":"integer","minimum":0},"ops":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object"}}}),&["base_revision","ops"])},
         {"name":"maker_history","description":"Undo or redo a revision in this virtual scene.","inputSchema":schema(json!({"base_revision":{"type":"integer","minimum":0},"action":{"enum":["undo","redo"],"type":"string"}}),&["base_revision","action"])},
-        {"name":"maker_preview","description":"Get the bound Maker preview address and optional object bounds for this revision.","inputSchema":schema(json!({"id":{"type":"string","maxLength":64},"revision":{"type":"integer","minimum":0}}),&[])}
+        {"name":"maker_preview","description":"Set view to iso, front or top for a 320x208 construction image. Optional id isolates one object. Set since only for identical framing to skip unchanged revisions.","inputSchema":schema(json!({"view":{"enum":["iso","front","top"]},"since":{"type":"integer","minimum":0},"id":{"type":"string","maxLength":64},"revision":{"type":"integer","minimum":0}}),&[])}
     ]})
 }
 fn compact(r:&Value)->Value{
@@ -49,6 +49,9 @@ fn compact(r:&Value)->Value{
 fn parse<T:for<'a>Deserialize<'a>>(v:Value)->Result<T>{
     serde_json::from_value(v).map_err(|e|e.to_string())
 }
+fn take_option<T:for<'a>Deserialize<'a>>(args:&mut Value,key:&str)->Result<Option<T>> {
+    args.as_object_mut().and_then(|map|map.remove(key)).map(parse).transpose()
+}
 fn find_args(args:Value)->Result<Find>{
     let a:Find=parse(args)?;
     if a.query.chars().count()>240{return Err("Use a short query.".into());}
@@ -61,19 +64,32 @@ fn expire_delta(state:&mut State, previous:u64, result:&Value)->Result<()>{
 fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
     match call.name.as_str(){
         "maker_catalog"=>{
-            let a=find_args(call.arguments)?;
-            Ok(library::search(&s.project,&a.query,a.limit.unwrap_or(5).clamp(1,24)))
+            let mut args=call.arguments;
+            let sheet=take_option::<bool>(&mut args,"sheet")?.unwrap_or(false);
+            let a=find_args(args)?;
+            let limit=a.limit.unwrap_or(5).clamp(1,if sheet {5}else{24});
+            let data=library::search(&s.project,&a.query,limit);
+            if sheet {vision::sheet(&s.project,data)}else{Ok(data)}
         }
         "maker_inspect"=>{
             let a=find_args(call.arguments)?;
             Ok(library::object_search(&s.project,&a.query,a.limit.unwrap_or(12).clamp(1,48)))
         }
         "maker_edit"=>{
-            let e:Edit=parse(call.arguments)?;
+            let mut args=call.arguments;
+            let view=take_option(&mut args,"view")?;
+            let e:Edit=parse(args)?;
             let prior=s.project.revision;
             let r=s.edit(e)?;
             expire_delta(s,prior,&r)?;
-            Ok(compact(&r))
+            let mut result=compact(&r);
+            if let Some(view)=view {
+                match vision::scene(&s.project,None,view,result.clone()){
+                    Ok(image)=>return Ok(image),
+                    Err(error)=>result["preview_error"]=json!(error),
+                }
+            }
+            Ok(result)
         }
         "maker_history"=>{
             let h:HistoryRequest=parse(call.arguments)?;
@@ -86,6 +102,11 @@ fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
         "maker_preview"=>{
             let a:Preview=parse(call.arguments)?;
             if let Some(revision)=a.revision{s.check_revision(revision)?;}
+            if let Some(camera)=a.view {
+                if a.id.as_ref().is_some_and(|id|!s.project.objects.contains_key(id)){return Err("Unknown object in this scene.".into());}
+                if a.since==Some(s.project.revision){return Ok(json!({"revision":s.project.revision,"unchanged":true}));}
+                return vision::scene(&s.project,a.id.as_deref(),camera,json!({"revision":s.project.revision,"id":a.id}));
+            }
             let view=format!("http://{host}");
             if let Some(id)=a.id {
                 let o=s.project.objects.get(&id).ok_or("Unknown object in this scene.")?;
@@ -100,7 +121,12 @@ fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
 
 fn text_result(r:Result<Value>)->Value{
     match r {
-        Ok(data)=>json!({"content":[{"type":"text","text":data.to_string()}],"isError":false}),
+        Ok(mut data)=>{
+            let image=data.as_object_mut().and_then(|map|map.remove("_jpeg"));
+            let mut content=vec![json!({"type":"text","text":data.to_string()})];
+            if let Some(jpeg)=image{content.push(json!({"type":"image","mimeType":"image/jpeg","data":jpeg}));}
+            json!({"content":content,"isError":false})
+        },
         Err(error)=>json!({"content":[{"type":"text","text":error}],"isError":true}),
     }
 }

@@ -38,9 +38,33 @@ async function run(){
       ['maker_edit',{base_revision:0,ops:[{op:'read_file',path:'elsewhere'}]}]
     ])assert.equal((await rpc(name,args)).isError,true);
     assert.equal(data(await rpc('maker_inspect',{})).revision,0);
-    const result=await rpc('maker_edit',{base_revision:0,ops:[{op:'add',object:{id:'bench-a',prefab:'bench',position:[0,0,0]}}]});
+    const result=await rpc('maker_edit',{base_revision:0,view:'iso',ops:[{op:'add',object:{id:'bench-a',prefab:'bench',position:[0,0,0]}}]});
     assert.equal(result.isError,false);
     assert.equal(data(result).revision,1);
+    function checkImage(reply){
+      assert.equal(reply.isError,false);
+      assert.equal(reply.content[1].type,'image');
+      assert.equal(reply.content[1].mimeType,'image/jpeg');
+      const bytes=Buffer.from(reply.content[1].data,'base64');
+      assert.equal(bytes.length,data(reply).jpeg_bytes);
+      assert.equal(bytes.readUInt16BE(0),0xffd8);
+      assert.equal(bytes.readUInt16BE(bytes.length-2),0xffd9);
+      return bytes;
+    }
+    checkImage(result);
+    assert.deepEqual(data(result).visible_ids,['bench-a']);
+    const sheet=await rpc('maker_catalog',{query:'air conditioner',sheet:true});
+    checkImage(sheet);
+    assert(data(sheet).matches.some(m=>m.id==='condenser'));
+    const top=await rpc('maker_preview',{id:'bench-a',revision:1,view:'top'});
+    checkImage(top);
+    assert.notEqual(top.content[1].data,result.content[1].data);
+    const skip=await rpc('maker_preview',{view:'top',id:'bench-a',since:1});
+    assert.equal(skip.content.length,1);
+    assert.equal(data(skip).unchanged,true);
+    assert.equal((await rpc('maker_preview',{view:'iso',revision:0})).isError,true);
+    assert.equal((await rpc('maker_edit',{view:'unsupported',base_revision:1,ops:[{op:'clear'}]})).isError,true);
+    assert.equal((await rpc('maker_catalog',{sheet:true,url:'https://example.invalid'})).isError,true);
     const {viewport}=data(await rpc('maker_preview',{revision:1,id:'bench-a'}));
     assert.match(viewport,/^http:\/\/127\.0\.0\.1:[0-9]+$/);
     const health=await (await fetch(viewport+'/api/health')).json();

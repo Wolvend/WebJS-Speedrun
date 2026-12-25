@@ -8,6 +8,7 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 mod library;
 mod mcp;
+mod vision;
 
 const MAX_OBJECTS: usize = 12_000;
 const MAX_PARTS: usize = 120_000;
