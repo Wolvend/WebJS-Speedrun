@@ -10,7 +10,7 @@ node tools/maker-client.cjs inspect http://127.0.0.1:8741
 node tools/maker-client.cjs apply http://127.0.0.1:8741 '{"base_revision":0,"ops":[{"op":"add","object":{"id":"demo-condenser","prefab":"condenser","position":[8,3,0]}},{"op":"snap","id":"demo-condenser","target":"homes-east","face":"left","gap":0.02}]}'
 ```
 
-Use the actual revision from inspect. The inspect command returns the compact object list, revision and statistics. Raw geometry is available through the native scene endpoint when a renderer needs it.
+Use the actual revision from `inspect`. It returns the compact object list, revision, total object count, and match count. Raw geometry is available through `GET /api/scene`.
 
 | Operation | Fields |
 | --- | --- |
@@ -28,7 +28,7 @@ On a stale revision, inspect the scene again and recompute the edit. On rejectio
 
 ## Low-cost visual review
 
-Use the installed `maker_look` MCP tool with the object ID and an optional expected revision. It returns one 912 × 232 JPEG of three-quarter, front and top views plus the exact transform, metre-space bounds and primitive count. It isolates the requested object and leaves the saved scene unchanged. Use a full viewport screenshot for environment or composition reviews. Call a vision model only after the deterministic inspection leaves a visual question.
+Call `maker_preview` with `{"id":"homes-west","view":"iso","revision":3}` for a 320 × 208 JPEG, using the revision you just inspected. Choose `iso`, `front`, or `top`. Omit `view` to get the object's transform and bounding box as text. For composition, curved surfaces, and materials, use the browser viewport. Its `window.speedrunMaker.lookPacket(id, revision)` helper can capture three WebGL views of a single object. The helper runs in the browser.
 
 ## Cheap path for larger scenes
 
@@ -41,7 +41,14 @@ Save a set once and reuse it. `remember` anchors the assembly at the first selec
 {"op":"stamp","id":"building-row","assembly":"balcony-kit","position":[0,2,0],"count":[12,3],"spacing":[4,5]}
 ```
 
-Use `maker_copy_assembly` to copy a saved assembly directly between two running local Maker projects. It takes the source URL, destination URL, assembly ID, optional new ID, and destination revision. The tool returns only a summary, and an existing destination assembly is preserved. In the viewport, `remember balcony-kit window-1 condenser-1` and `stamp balcony-kit 0 2 0` are shortcuts for the same operations.
+Use the CLI to copy an assembly between trusted local projects. Supply the destination URL, source URL, assembly ID, and current destination revision. An optional `new_id` renames the copy. The destination rejects an ID already in use.
+
+```powershell
+$copy = @{ source = 'http://127.0.0.1:8741'; id = 'balcony-kit'; base_revision = 0 } | ConvertTo-Json -Compress
+node tools/maker-client.cjs copy http://127.0.0.1:8742 $copy
+```
+
+In the viewport, `remember balcony-kit window-1 condenser-1` saves an assembly and `stamp balcony-kit 0 2 0` places an assembly. MCP clients can use the typed `import_assembly` operation when the host supplies the assembly data.
 
 Run `node tools/cheap-smoke.cjs` after building to compare the JSON request sizes for equivalent scenes and verify cross-project reuse. The harness reports bytes, not model tokens.
 

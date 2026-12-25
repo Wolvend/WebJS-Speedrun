@@ -164,11 +164,17 @@ pub(super) fn serve(state:Arc<Mutex<State>>,host:&str)->Result<()> {
         let mut line=Vec::with_capacity(512);
         let n=input.by_ref().take(MAX_LINE+1).read_until(b'\n',&mut line).map_err(|e|e.to_string())?;
         if n==0 {return Ok(());}
-        if n as u64>MAX_LINE{return Err("Virtual MCP message exceeds 1 MB.".into());}
-        if line.iter().all(u8::is_ascii_whitespace) {continue;}
-        let response=match serde_json::from_slice::<Value>(&line){
-            Ok(v)=>respond(v,&state,host),
-            Err(_)=>Some(rpc_error(&Value::Null,-32700,"Invalid JSON.")),
+        let response = if n as u64 > MAX_LINE {
+            if line.last() != Some(&b'\n') {
+                input.skip_until(b'\n').map_err(|error| error.to_string())?;
+            }
+            Some(rpc_error(&Value::Null, -32700, "Virtual MCP message exceeds 1 MB."))
+        } else {
+            if line.iter().all(u8::is_ascii_whitespace) {continue;}
+            match serde_json::from_slice::<Value>(&line){
+                Ok(v)=>respond(v,&state,host),
+                Err(_)=>Some(rpc_error(&Value::Null,-32700,"Invalid JSON.")),
+            }
         };
         if let Some(v)=response {
             serde_json::to_writer(&mut out,&v).map_err(|e|e.to_string())?;
