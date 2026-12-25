@@ -30,6 +30,11 @@ async function run(){
   const timeout=setTimeout(()=>child.kill(),15000);
   try{
     assert.equal((await call('initialize',{protocolVersion:'2025-06-18'})).serverInfo.name,'speedrun-maker-virtual');
+    child.stdin.write(' '.repeat(1_000_020)+'\n');
+    const oversized=JSON.parse((await reader.next()).value);
+    assert.equal(oversized.error.code,-32700);
+    assert.match(oversized.error.message,/exceeds 1 MB/);
+    assert.deepEqual(await call('ping',{}),{});
     assert.deepEqual((await call('tools/list',{})).tools.map(t=>t.name),['maker_catalog','maker_inspect','maker_edit','maker_history','maker_preview']);
     for(const [name,args] of [
       ['shell',{command:'echo nope'}],
@@ -77,6 +82,23 @@ async function run(){
     assert.equal(health.revision,1);
     const crossSite=await fetch(viewport+'/api/edit',{method:'POST',headers:{'Content-Type':'application/json','X-Speedrun-Maker':'1',Origin:'https://example.invalid'},body:JSON.stringify({base_revision:1,ops:[{op:'clear'}]})});
     assert.equal(crossSite.status,403);
+    const crossSiteRead=await fetch(viewport+'/api/project',{headers:{'Sec-Fetch-Site':'cross-site'}});
+    assert.equal(crossSiteRead.status,403);
+    assert.equal(crossSiteRead.headers.get('Cross-Origin-Resource-Policy'),'same-origin');
+    const nonJson=await fetch(viewport+'/api/edit',{
+      method:'POST',headers:{'Content-Type':'application/json-extra','X-Speedrun-Maker':'1'},
+      body:JSON.stringify({base_revision:1,ops:[]})
+    });
+    assert.equal(nonJson.status,403);
+    const draft=await fetch(viewport+'/api/draft',{
+      method:'POST',headers:{'Content-Type':'application/json','X-Speedrun-Maker':'1'},
+      body:JSON.stringify({base_revision:1,ops:[{op:'add',object:{id:'draft-bench',prefab:'bench',position:[2,0,0]}}]})
+    });
+    assert.equal(draft.status,200);
+    assert.equal((await draft.json()).objects,1);
+    const saved=await (await fetch(viewport+'/api/project')).json();
+    assert.equal(saved.revision,1);
+    assert.equal(saved.objects['draft-bench'],undefined);
     assert.equal(JSON.parse(await fs.readFile(project,'utf8')).objects['bench-a'].prefab,'bench');
     console.log('Native virtual MCP passed: five tools; blocked shell, URL and path; shared browser revision; foreign origin rejected.');
   }finally{

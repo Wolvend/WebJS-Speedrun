@@ -62,7 +62,7 @@ const yawAxis=new THREE.Vector3(0,1,0);
 const euler=new THREE.Euler();
 const yawQ=new THREE.Quaternion();
 const degrees=Math.PI/180;
-let revision=0,objects={},stats={},catalog=[],pickedType='condenser',category='All',selected=null,placing=false,snap=true;
+let revision=0,objects=Object.create(null),stats={},catalog=[],pickedType='condenser',category='All',selected=null,placing=false,snap=true;
 const meshes=new Map();
 const selectedBounds=new Map();
 let queuedFrame=0, serial=Promise.resolve();
@@ -119,7 +119,7 @@ function dropBatch(key){
   if(m){m.removeFromParent();m.dispose();meshes.delete(key);}
 }
 function rebuild(w){
-  revision=w.revision;objects=w.objects;stats=w.stats;
+  revision=w.revision;objects=Object.assign(Object.create(null),w.objects);stats=w.stats;
   for(const key of meshes.keys()) if(!(key in w.batches))dropBatch(key);
   for(const [key,b] of Object.entries(w.batches))applyBatch(key,b);
   refresh(w);
@@ -620,6 +620,7 @@ async function refreshPreview(){
   if(!objects[selected])$('scope').value='scene';
   const args={revision,view:$('angle').value,lighting:$('lighting').checked};
   if($('scope').value==='object')args.id=selected;
+  packet=null;
   $('ai-copy').disabled=true;
   $('ai-info').textContent='Rendering…';
   $('ai-targets').replaceChildren();
@@ -627,9 +628,10 @@ async function refreshPreview(){
   try{
     const result=await api('/api/preview?'+new URLSearchParams(args));
     if(previewVersion!==version)return;
+    if(result.revision!==args.revision||revision!==args.revision)throw Error('Scene changed. Refresh the preview.');
     $('ai-image').src='data:image/jpeg;base64,'+result._jpeg;
     $('ai-image').hidden=false;
-    $('ai-info').textContent='Rev '+revision+' · Construction view · '+(result.jpeg_bytes/1024).toFixed(1)+' KB';
+    $('ai-info').textContent='Rev '+result.revision+' · Construction view · '+(result.jpeg_bytes/1024).toFixed(1)+' KB';
     const ids=result.visible_ids;
     if(!args.id){
       for(const id of ids){
@@ -663,11 +665,15 @@ $('ai-close').onclick=closePanel;
 $('ai-refresh').onclick=refreshPreview;
 for(const id of ['scope','angle','lighting'])$(id).onchange=refreshPreview;
 $('ai-copy').onclick=async()=>{
-  const text=JSON.stringify({...packet,request:$('brief').value.trim()});
+  const brief=packet;
+  if(!brief||brief.arguments.revision!==revision)return;
+  const text=JSON.stringify({...brief,request:$('brief').value.trim()});
   try{
     await navigator.clipboard.writeText(text);
+    if(packet!==brief)return;
     $('ai-info').textContent='Copied request and preview settings · '+text.length+' characters';
   }catch{
+    if(packet!==brief)return;
     $('ai-info').textContent='Select and copy the brief below.';
     const fallback=document.createElement('textarea');
     fallback.readOnly=true;

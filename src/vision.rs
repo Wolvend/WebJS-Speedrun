@@ -2,6 +2,9 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
+// Count the clipped pixels tested by the rasterizer, including overdraw.
+const MAX_RASTER_SAMPLES: usize = 24_000_000;
+
 #[derive(Deserialize, Default, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 pub enum View {
@@ -39,23 +42,29 @@ fn draw_face(
     width: usize,
     block: &Block,
     axis: usize,
-) {
+    remaining: &mut usize,
+) -> Result<()> {
     let height = depth.len() / width;
     let a = block.axes[axis];
     let b = block.axes[(axis + 1) % 3];
     let c = block.axes[(axis + 2) % 3];
     let det = b[0] * c[1] - b[1] * c[0];
     if det.abs() < 0.001 {
-        return;
+        return Ok(());
     }
     let center: V = std::array::from_fn(|i| block.center[i] + a[i] * a[2].signum());
     let extent = |i: usize| b[i].abs() + c[i].abs();
+    let x = (center[0] - extent(0)) as usize..width.min((center[0] + extent(0)).ceil() as usize);
+    let y = (center[1] - extent(1)) as usize..height.min((center[1] + extent(1)).ceil() as usize);
+    if x.is_empty() || y.is_empty() {
+        return Ok(());
+    }
+    *remaining = remaining.checked_sub(x.len() * y.len())
+        .ok_or("Preview is too complex. Select one object and try again.")?;
     let shade = [0.72, 1.12, 0.91][axis];
     let color = block.rgb.map(|channel| (channel as f32 * shade) as u8);
-    for y in (center[1] - extent(1)) as usize..height.min((center[1] + extent(1)).ceil() as usize) {
-        for x in
-            (center[0] - extent(0)) as usize..width.min((center[0] + extent(0)).ceil() as usize)
-        {
+    for y in y {
+        for x in x.clone() {
             let dx = x as f32 + 0.5 - center[0];
             let dy = y as f32 + 0.5 - center[1];
             let u = (dx * c[1] - dy * c[0]) / det;
@@ -72,6 +81,7 @@ fn draw_face(
             }
         }
     }
+    Ok(())
 }
 
 // Approximate soft contact shading in screen space. No second scene or shadow map.
@@ -156,6 +166,7 @@ fn render(
     let mut depth = vec![f32::NEG_INFINITY; width * height];
     let mut owners = vec![u16::MAX; width * height];
     let scale = 0.91 * (width as f32 / (hi[0] - lo[0])).min(height as f32 / (hi[1] - lo[1]));
+    let mut remaining = MAX_RASTER_SAMPLES;
     for (mut block, hex) in blocks() {
         block.rgb = std::array::from_fn(|i| {
             u8::from_str_radix(&hex[1 + i * 2..3 + i * 2], 16).unwrap_or(128)
@@ -168,7 +179,7 @@ fn render(
             }
         }
         for axis in 0..3 {
-            draw_face(&mut image, &mut depth, &mut owners, width, &block, axis);
+            draw_face(&mut image, &mut depth, &mut owners, width, &block, axis, &mut remaining)?;
         }
     }
     if lighting {
@@ -267,4 +278,29 @@ pub fn thumbnail(id: &str) -> Result<Vec<u8>> {
         .encode(&image, 112, 112, jpeg_encoder::ColorType::Rgb)
         .map_err(|_| "Thumbnail encoding failed")?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn face_charges_clipped_work_before_drawing() {
+        let block = Block {
+            center: [1., 1., 0.],
+            axes: [[0., 0., 1.], [2., 0., 0.], [0., 2., 0.]],
+            rgb: [100; 3],
+            owner: 0,
+        };
+        let mut image = [0; 12];
+        let mut depth = [f32::NEG_INFINITY; 4];
+        let mut owners = [u16::MAX; 4];
+        let mut remaining = 3;
+        assert!(draw_face(&mut image, &mut depth, &mut owners, 2, &block, 0, &mut remaining).is_err());
+        assert_eq!(owners, [u16::MAX; 4]);
+        remaining = 4;
+        draw_face(&mut image, &mut depth, &mut owners, 2, &block, 0, &mut remaining).unwrap();
+        assert_eq!(owners, [0; 4]);
+        assert_eq!(remaining, 0);
+    }
 }

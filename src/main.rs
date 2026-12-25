@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet}, fs, hash::{DefaultHasher, Hash, Hasher}, io::{self, Write},
-    path::{Path, PathBuf}, sync::OnceLock, time::Instant,
+    path::{Path, PathBuf}, sync::{Mutex, OnceLock}, time::Instant,
 };
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
@@ -12,6 +12,9 @@ mod vision;
 
 const MAX_OBJECTS: usize = 12_000;
 const MAX_PARTS: usize = 120_000;
+const MAX_PROJECT_BYTES: u64 = 8_000_000;
+// Revisions travel as JSON numbers to both the browser and MCP clients.
+const MAX_REVISION: u64 = (1 << 53) - 1;
 const CHUNK: f32 = 32.;
 const HISTORY: usize = 24;
 type V = [f32; 3];
@@ -279,15 +282,21 @@ fn compile(objects: &Objects, dirty: Option<&BTreeSet<Chunk>>) -> Result<Batches
     Ok(batches)
 }
 fn save_project(path:&Path,project:&Project)->Result<()> {
-    let tmp=path.with_extension(format!("{}.tmp",std::process::id()));
+    let mut name = path.file_name().ok_or("Expected a project file path")?.to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let tmp = path.with_file_name(name);
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)
+        .map_err(|error| format!("Save failed: {error}"))?;
     let result=(||->io::Result<()>{
-        let mut f=fs::File::create(&tmp)?;
-        serde_json::to_writer_pretty(&mut f,project)?;
-        f.write_all(b"\n")?;
-        f.sync_all()?;
-        drop(f);
-        fs::rename(&tmp,path)
+        serde_json::to_writer_pretty(&mut file,project)?;
+        file.write_all(b"\n")?;
+        if file.metadata()?.len() > MAX_PROJECT_BYTES {
+            return Err(io::Error::other("Project exceeds 8 MB"));
+        }
+        file.sync_all()
     })();
+    drop(file);
+    let result = result.and_then(|()| fs::rename(&tmp, path));
     if let Err(err)=result{let _=fs::remove_file(&tmp); return Err(format!("Save failed: {err}"));}
     Ok(())
 }
@@ -299,15 +308,27 @@ fn limited_push<T>(history:&mut Vec<T>,item:T) {
 struct State { project:Project, path:PathBuf, batches:Batches, undo:Vec<Project>, redo:Vec<Project>, last_delta:Option<(u64,Vec<u8>)> }
 impl State {
     fn open(path:PathBuf,empty:bool)->Result<Self>{
-        let project=if path.exists(){
-            if fs::metadata(&path).map_err(|e|e.to_string())?.len()>8_000_000 {return Err("Project exceeds 8 MB".into());}
-            serde_json::from_slice::<Project>(&fs::read(&path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?
-        }else if empty {Project::empty()} else {Project::example()};
+        let (project, existed) = match fs::metadata(&path) {
+            Ok(metadata) => {
+                if !metadata.is_file() { return Err("Expected a regular project file".into()); }
+                if metadata.len() > MAX_PROJECT_BYTES { return Err("Project exceeds 8 MB".into()); }
+                let mut bytes = Vec::new();
+                fs::File::open(&path).and_then(|file| file.take(MAX_PROJECT_BYTES + 1).read_to_end(&mut bytes))
+                    .map_err(|error| error.to_string())?;
+                if bytes.len() as u64 > MAX_PROJECT_BYTES { return Err("Project exceeds 8 MB".into()); }
+                (serde_json::from_slice::<Project>(&bytes).map_err(|error| error.to_string())?, true)
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                (if empty { Project::empty() } else { Project::example() }, false)
+            }
+            Err(error) => return Err(error.to_string()),
+        };
         if project.format!=1 {return Err("Unsupported project format".into());}
+        if project.revision > MAX_REVISION { return Err("Project revision exceeds the supported range".into()); }
         validate_objects(&project.objects)?;
         library::validate_library(&project.assemblies)?;
         let batches=compile(&project.objects, None)?;
-        if !path.exists(){save_project(&path,&project)?;}
+        if !existed { save_project(&path, &project)?; }
         Ok(Self{project,path,batches,undo:vec![],redo:vec![],last_delta:None})
     }
     fn stats(&self)->Value {
@@ -324,6 +345,8 @@ impl State {
     }
     fn commit(&mut self,mut project:Project,direction:i8)->Result<Value>{
         let start=Instant::now();
+        project.revision = self.project.revision.checked_add(1)
+            .filter(|next| *next <= MAX_REVISION).ok_or("Revision limit")?;
         validate_objects(&project.objects)?;
         let changes: BTreeMap<_, _> = project.objects.iter()
             .filter(|(id, object)| self.project.objects.get(*id) != Some(*object))
@@ -342,7 +365,6 @@ impl State {
             dirty.insert(object_chunk(&self.project.objects[*id]));
         }
         let rebuilt = if dirty.is_empty() { Batches::new() } else { compile(&project.objects, Some(&dirty))? };
-        project.revision = self.project.revision.checked_add(1).ok_or("Revision limit")?;
         save_project(&self.path, &project)?;
         let changed_batches: BTreeMap<_, _> = rebuilt.iter()
             .filter(|(key, batch)| self.batches.get(*key).is_none_or(|previous| previous.signature != batch.signature))
@@ -391,14 +413,15 @@ impl State {
 }
 
 fn header(n:&str,v:&str)->Header{Header::from_bytes(n.as_bytes(),v.as_bytes()).expect("static header")}
-fn respond(req:Request,code:u16,mime:&str,body:Vec<u8>){
-    let response=Response::from_data(body).with_status_code(StatusCode(code))
+type HttpResponse = Response<io::Cursor<Vec<u8>>>;
+fn response(code:u16,mime:&str,body:Vec<u8>)->HttpResponse{
+    Response::from_data(body).with_status_code(StatusCode(code))
         .with_header(header("Content-Type",mime)).with_header(header("Cache-Control","no-store"))
         .with_header(header("X-Content-Type-Options","nosniff"))
-        .with_header(header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'"));
-    let _=req.respond(response);
+        .with_header(header("Cross-Origin-Resource-Policy","same-origin"))
+        .with_header(header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"))
 }
-fn json_response(req:Request,code:u16,v:Value){respond(req,code,"application/json",serde_json::to_vec(&v).unwrap());}
+fn json_response(code:u16,v:Value)->HttpResponse{response(code,"application/json",serde_json::to_vec(&v).unwrap())}
 fn request_header<'a>(req:&'a Request,name:&str)->Option<&'a str>{
     req.headers().iter().find(|h| h.field.to_string().eq_ignore_ascii_case(name)).map(|h|h.value.as_str())
 }
@@ -411,12 +434,36 @@ fn body<T:for<'a>Deserialize<'a>>(req:&mut Request)->Result<T>{
     serde_json::from_slice(&buf).map_err(|e|e.to_string())
 }
 use std::io::Read;
-fn handle(mut req:Request,state:&mut State,host:&str) {
+fn preview(url: &str, state: &Mutex<State>) -> Result<Value> {
+    let param = |key| library::param(url, key);
+    let id = param("id");
+    let revision = param("revision").parse().map_err(|_| "Expected revision")?;
+    let project = {
+        let state = state.lock().map_err(|_| "Scene lock unavailable.")?;
+        state.check_revision(revision)?;
+        state.project.clone()
+    };
+    let view = serde_json::from_value(json!(param("view"))).map_err(|_| "Invalid view")?;
+    vision::scene(&project, (!id.is_empty()).then_some(id.as_str()), view,
+        param("lighting") == "true", json!({"revision": revision}))
+}
+
+enum Mutation { Edit(Edit), History(AtRevision, i8) }
+fn handle(mut req:Request,state:&Mutex<State>,host:&str) {
+    let result = handle_request(&mut req, state, host);
+    let _ = req.respond(result);
+}
+
+fn handle_request(req:&mut Request,state:&Mutex<State>,host:&str)->HttpResponse {
     let origin=format!("http://{host}");
-    if request_header(&req,"host")!=Some(host) || request_header(&req,"origin").is_some_and(|v|v!=origin) {
-        json_response(req,403,json!({"error":"Use the bound loopback address."}));return;
+    if request_header(req,"host")!=Some(host) || request_header(req,"origin").is_some_and(|v|v!=origin) {
+        return json_response(403,json!({"error":"Use the bound loopback address."}));
     }
     let url=req.url().split('?').next().unwrap_or("").to_string();
+    if url.starts_with("/api/") && request_header(req,"sec-fetch-site")
+        .is_some_and(|site| matches!(site, "cross-site" | "same-site")) {
+        return json_response(403,json!({"error":"Use the API from the Maker page or a local client."}));
+    }
     if req.method()==&Method::Get{
         let asset:Option<(&str,&[u8])>=match url.as_str(){
             "/"=>Some(("text/html; charset=utf-8",include_bytes!("../web/index.html"))),
@@ -426,105 +473,118 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
             "/vendor/three-LICENSE.txt"=>Some(("text/plain; charset=utf-8",include_bytes!("../web/vendor/three-LICENSE.txt"))),
             _=>None,
         };
-        if let Some((mime,data))=asset{respond(req,200,mime,data.to_vec());return;}
-        match url.as_str(){
-            "/api/health"=>json_response(req,200,json!({"engine":"speedrun-maker","format":1,"revision":state.project.revision})),
-            "/api/scene"=>json_response(req,200,state.snapshot()),
-            "/api/project"=>json_response(req,200,serde_json::to_value(&state.project).unwrap()),
+        if let Some((mime,data))=asset{return response(200,mime,data.to_vec());}
+        match url.as_str() {
+            "/api/thumbnail" => {
+                return match vision::thumbnail(&library::param(req.url(), "id")) {
+                    Ok(bytes) => response(200, "image/jpeg", bytes),
+                    Err(_) => json_response(404, json!({"error":"Unknown prefab"})),
+                };
+            }
+            "/api/preview" => {
+                return match preview(req.url(), state) {
+                    Ok(data) => json_response(200, data),
+                    Err(error) => json_response(422, json!({"error":error})),
+                };
+            }
+            _ => {}
+        }
+        let Ok(state) = state.lock() else {
+            return json_response(503, json!({"error":"Scene lock unavailable."}));
+        };
+        return match url.as_str(){
+            "/api/health"=>json_response(200,json!({"engine":"speedrun-maker","format":1,"revision":state.project.revision})),
+            "/api/scene"=>json_response(200,state.snapshot()),
+            "/api/project"=>json_response(200,serde_json::to_value(&state.project).unwrap()),
             "/api/search"=>{
                 let query=library::param(req.url(),"q");
                 let limit=library::param(req.url(),"limit").parse::<usize>().unwrap_or(5).clamp(1,24);
-                json_response(req,200,library::search(&state.project,&query,limit));
+                json_response(200,library::search(&state.project,&query,limit))
             }
             "/api/objects"=>{
                 let query=library::param(req.url(),"q");
                 let limit=library::param(req.url(),"limit").parse::<usize>().unwrap_or(12).clamp(1,300);
-                json_response(req,200,library::object_search(&state.project,&query,limit));
+                json_response(200,library::object_search(&state.project,&query,limit))
             }
             "/api/assembly"=>{
                 let id=library::param(req.url(),"id");
                 if let Some(assembly)=state.project.assemblies.get(&id) {
-                    json_response(req,200,json!({"id":id,"assembly":assembly}));
+                    json_response(200,json!({"id":id,"assembly":assembly}))
                 } else {
-                    json_response(req,404,json!({"error":"Assembly not found"}));
+                    json_response(404,json!({"error":"Assembly not found"}))
                 }
             }
             "/api/changes"=>{
                 let since=req.url().split_once("?since=").and_then(|(_,q)|q.parse::<u64>().ok());
                 if since==Some(state.project.revision) {
-                    json_response(req,200,json!({"current":true}));
+                    json_response(200,json!({"current":true}))
                 } else if let Some((base,data))=&state.last_delta && since==Some(*base) {
-                    respond(req,200,"application/json",data.clone());
+                    response(200,"application/json",data.clone())
                 } else {
-                    json_response(req,200,json!({"reload":true}));
+                    json_response(200,json!({"reload":true}))
                 }
             },
-            "/api/thumbnail"=>{
-                let id=library::param(req.url(),"id");
-                match vision::thumbnail(&id){
-                    Ok(bytes)=>respond(req,200,"image/jpeg",bytes),
-                    Err(_)=>json_response(req,404,json!({"error":"Unknown prefab"})),
-                }
-            }
-            "/api/preview"=>{
-                let param=|key|library::param(req.url(),key);
-                let id=param("id");
-                let result=(||->Result<Value>{
-                    state.check_revision(param("revision").parse().map_err(|_|"Expected revision")?)?;
-                    let view=serde_json::from_value(json!(param("view"))).map_err(|_|"Invalid view")?;
-                    vision::scene(&state.project,(!id.is_empty()).then_some(id.as_str()),view,param("lighting")=="true",json!({"revision":state.project.revision}))
-                })();
-                match result {
-                    Ok(data)=>json_response(req,200,data),
-                    Err(error)=>json_response(req,422,json!({"error":error})),
-                }
-            }
             "/api/catalog"=>{
                 let rows:Vec<_>=catalog().iter().map(|p|{
                     let (lo,hi)=bounds(&Object::new("preview",&p.id,[0.;3])).unwrap();
                     json!({"id":p.id,"name":p.name,"category":p.category,"parts":p.parts.len(),"bounds":{"min":lo,"max":hi}})
                 }).collect();
-                json_response(req,200,json!({"catalog":rows}));
+                json_response(200,json!({"catalog":rows}))
             }
-            "/favicon.ico"=>respond(req,204,"image/x-icon",vec![]),
-            _=>json_response(req,404,json!({"error":"Not found"}))
-        }
-        return;
+            "/favicon.ico"=>response(204,"image/x-icon",vec![]),
+            _=>json_response(404,json!({"error":"Not found"}))
+        };
     }
-    if req.method()!=&Method::Post || request_header(&req,"x-speedrun-maker")!=Some("1") ||
-        !request_header(&req,"content-type").is_some_and(|v|v.starts_with("application/json")){
-        json_response(req,403,json!({"error":"Native edits require JSON and the maker header."}));return;
+    if req.method()!=&Method::Post || request_header(req,"x-speedrun-maker")!=Some("1") ||
+        !request_header(req,"content-type").is_some_and(|value| {
+            value.split(';').next().is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+        }){
+        return json_response(403,json!({"error":"Native edits require JSON and the maker header."}));
     }
-    if url=="/api/draft" {
-        let result=body::<Edit>(&mut req).and_then(|edit|{
-            let next=state.prepare(edit)?;
-            validate_objects(&next.objects)?;
-            let changed:Objects=next.objects.into_iter()
-                .filter(|(id,o)|state.project.objects.get(id)!=Some(o)).collect();
-            let parts=validate_objects(&changed)?;
-            if parts>24000 {return Err("Preview exceeds 24,000 primitives".into());}
+    if url == "/api/draft" {
+        let result = body::<Edit>(req).and_then(|edit| {
+            let changed: Objects = {
+                let state = state.lock().map_err(|_| "Scene lock unavailable.")?;
+                let next = state.prepare(edit)?;
+                validate_objects(&next.objects)?;
+                next.objects.into_iter()
+                    .filter(|(id, object)| state.project.objects.get(id) != Some(object))
+                    .collect()
+            };
+            let parts = validate_objects(&changed)?;
+            if parts > 24_000 { return Err("Preview exceeds 24,000 primitives".into()); }
             Ok(json!({"batches":compile(&changed,None)?,"objects":changed.len(),"parts":parts}))
         });
-        match result {
-            Ok(data)=>json_response(req,200,data),
-            Err(error)=>json_response(req,422,json!({"error":error})),
-        }
-        return;
+        return match result {
+            Ok(data) => json_response(200, data),
+            Err(error) => json_response(422, json!({"error":error})),
+        };
     }
+    let mutation = match url.as_str() {
+        "/api/edit" => body::<Edit>(req).map(Mutation::Edit),
+        "/api/undo" => body::<AtRevision>(req).map(|edit| Mutation::History(edit, -1)),
+        "/api/redo" => body::<AtRevision>(req).map(|edit| Mutation::History(edit, 1)),
+        _ => return json_response(404,json!({"error":"Not found"})),
+    };
+    let mutation = match mutation {
+        Ok(mutation) => mutation,
+        Err(error) => return json_response(422, json!({"error":error})),
+    };
+    let Ok(mut state) = state.lock() else {
+        return json_response(503, json!({"error":"Scene lock unavailable."}));
+    };
     let base=state.project.revision;
-    let result=match url.as_str(){
-        "/api/edit"=>body::<Edit>(&mut req).and_then(|e|state.edit(e)),
-        "/api/undo"=>body::<AtRevision>(&mut req).and_then(|e|state.history(e,-1)),
-        "/api/redo"=>body::<AtRevision>(&mut req).and_then(|e|state.history(e,1)),
-        _=>{json_response(req,404,json!({"error":"Not found"}));return;}
+    let result=match mutation{
+        Mutation::Edit(edit) => state.edit(edit),
+        Mutation::History(edit, direction) => state.history(edit, direction),
     };
     match result {
         Ok(v)=>{
             let data=serde_json::to_vec(&v).unwrap();
             state.last_delta=Some((base,data.clone()));
-            respond(req,200,"application/json",data);
+            response(200,"application/json",data)
         }
-        Err(e)=>json_response(req,if e.starts_with("Stale revision"){409}else{422},json!({"error":e})),
+        Err(e)=>json_response(if e.starts_with("Stale revision"){409}else{422},json!({"error":e})),
     }
 }
 
@@ -583,17 +643,17 @@ fn run()->Result<()> {
     let lock_path=path.with_file_name(format!("{filename}.lock"));
     let lock=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(lock_path).map_err(|e|e.to_string())?;
     lock.try_lock().map_err(|e|format!("Project already open or locked: {e}"))?;
-    let mut state=State::open(path,empty)?;
+    let state=Mutex::new(State::open(path,empty)?);
     let server=Server::http(("127.0.0.1",port)).map_err(|e|e.to_string())?;
     let host=server.server_addr().to_ip().ok_or("Missing loopback address")?.to_string();
     if virtual_mcp {
-        use std::sync::{Arc, Mutex};
-        let scene=Arc::new(Mutex::new(state));
+        use std::sync::Arc;
+        let scene=Arc::new(state);
         let browser=Arc::clone(&scene);
         let address=host.clone();
         std::thread::spawn(move||{
             for req in server.incoming_requests(){
-                if let Ok(mut state)=browser.lock(){handle(req,&mut state,&address);}
+                handle(req,&browser,&address);
             }
         });
         eprintln!("Speedrun Maker virtual scene http://{host}");
@@ -601,7 +661,7 @@ fn run()->Result<()> {
     } else {
         println!("Speedrun Maker http://{host}");
         io::stdout().flush().map_err(|e|e.to_string())?;
-        for req in server.incoming_requests(){handle(req,&mut state,&host);}
+        for req in server.incoming_requests(){handle(req,&state,&host);}
         Ok(())
     }
 }
@@ -612,6 +672,40 @@ fn main(){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn save_preserves_existing_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("speedrun-save-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("project.json");
+        let temp = file.with_extension(format!("json.{}.tmp", std::process::id()));
+        fs::write(&file, b"original project").unwrap();
+        fs::write(&temp, b"existing temporary file").unwrap();
+        assert!(save_project(&file, &Project::empty()).is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"original project");
+        assert_eq!(fs::read(&temp).unwrap(), b"existing temporary file");
+        fs::remove_file(temp).unwrap();
+        fs::remove_file(file).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn project_revision_stays_exact_for_json_clients() {
+        let dir = std::env::temp_dir().join(format!("speedrun-revision-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("project.json");
+        let mut project = Project::empty();
+        project.revision = MAX_REVISION - 1;
+        save_project(&path, &project).unwrap();
+        let mut state = State::open(path.clone(), true).unwrap();
+        let edit = |base_revision| Edit { base_revision, ops: vec![Op::Clear] };
+        assert_eq!(state.edit(edit(MAX_REVISION - 1)).unwrap()["revision"], MAX_REVISION);
+        assert_eq!(state.edit(edit(MAX_REVISION)).unwrap_err(), "Revision limit");
+        assert_eq!(State::open(path.clone(), true).unwrap().project.revision, MAX_REVISION);
+        project.revision = MAX_REVISION + 1;
+        save_project(&path, &project).unwrap();
+        assert!(State::open(path.clone(), true).is_err());
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
         assert_eq!(catalog().len(),100);
