@@ -74,8 +74,45 @@ fn draw_face(
     }
 }
 
+// Approximate soft contact shading in screen space. No second scene or shadow map.
+fn light_pixels(image: &mut [u8], depth: &[f32], width: usize, scale: f32) {
+    let height = depth.len() / width;
+    for (index, pixel) in image.chunks_exact_mut(3).enumerate() {
+        let z = depth[index];
+        if !z.is_finite() {
+            continue;
+        }
+        let x = index % width;
+        let y = index / width;
+        let mut occlusion = 0.;
+        for radius in [1usize, 3, 6] {
+            if x < radius || x + radius >= width || y < radius || y + radius >= height {
+                continue;
+            }
+            let vertical = width * radius;
+            for (neighbor, weight) in [
+                (index - vertical, 1.5),
+                (index - radius, 1.25),
+                (index + radius, 0.75),
+                (index + vertical, 0.5),
+            ] {
+                let dz = (depth[neighbor] - z) * scale;
+                if dz > radius as f32 * 0.85 && dz < 32. {
+                    occlusion += weight * (1. - dz / 32.);
+                }
+            }
+        }
+        let sky = 1. - y as f32 / height as f32;
+        let gain = (1.06 + 0.13 * sky) * (1. - 0.045 * occlusion);
+        for (channel, tint) in pixel.iter_mut().zip([1.04, 1., 0.98]) {
+            *channel = (*channel as f32 * gain * tint) as u8;
+        }
+    }
+}
+
 fn render(
     objects: &[&Object],
+    lighting: bool,
     view: View,
     width: usize,
     height: usize,
@@ -134,6 +171,9 @@ fn render(
             draw_face(&mut image, &mut depth, &mut owners, width, &block, axis);
         }
     }
+    if lighting {
+        light_pixels(&mut image, &depth, width, scale);
+    }
     let mut counts = vec![0usize; objects.len()];
     for owner in owners {
         if owner != u16::MAX {
@@ -168,7 +208,13 @@ fn encode(mut data: Value, image: &[u8], width: u16, height: u16) -> Result<Valu
     Ok(data)
 }
 
-pub fn scene(project: &Project, id: Option<&str>, view: View, mut data: Value) -> Result<Value> {
+pub fn scene(
+    project: &Project,
+    id: Option<&str>,
+    view: View,
+    lighting: bool,
+    mut data: Value,
+) -> Result<Value> {
     let objects = match id {
         Some(id) => vec![
             project
@@ -178,12 +224,13 @@ pub fn scene(project: &Project, id: Option<&str>, view: View, mut data: Value) -
         ],
         None => project.objects.values().collect(),
     };
-    let (image, visible) = render(&objects, view, 320, 208)?;
+    let (image, visible) = render(&objects, lighting, view, 320, 208)?;
     data["view"] = json!(match view {
         View::Iso => "iso",
         View::Front => "front",
         View::Top => "top",
     });
+    data["lighting"] = json!(lighting);
     data["visible_ids"] = json!(visible);
     encode(data, &image, 320, 208)
 }
@@ -203,7 +250,7 @@ pub fn sheet(project: &Project, data: Value) -> Result<Value> {
         } else {
             vec![&single]
         };
-        let (tile, _) = render(&objects, View::Iso, 112, 112)?;
+        let (tile, _) = render(&objects, false, View::Iso, 112, 112)?;
         for (row, pixels) in tile.chunks_exact(336).enumerate() {
             let start = (row * width + index * 112) * 3;
             image[start..start + 336].copy_from_slice(pixels);

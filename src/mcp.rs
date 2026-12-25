@@ -18,7 +18,7 @@ struct HistoryRequest { base_revision:u64, action:HistoryAction }
 enum HistoryAction { Undo, Redo }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Preview { id:Option<String>, revision:Option<u64>, view:Option<vision::View>, since:Option<u64> }
+struct Preview { id:Option<String>, revision:Option<u64>, view:Option<vision::View>, since:Option<u64>, #[serde(default)] lighting:bool }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ToolCall { name:String, #[serde(default="empty")] arguments:Value }
@@ -33,9 +33,9 @@ fn tools()->Value{
     json!({"tools":[
         {"name":"maker_catalog","description":"Find a compact shortlist of prefabs and assemblies in this virtual scene.","inputSchema":schema(query,&[])},
         {"name":"maker_inspect","description":"Read the revision and a bounded list of objects in this virtual scene.","inputSchema":schema(inspect,&[])},
-        {"name":"maker_edit","description":"Set view to iso, top or front for an inline construction image. Apply a typed revision-pinned batch to this virtual scene. Use add, set, remove, duplicate, pattern, snap, remember, import_assembly, stamp or clear.","inputSchema":schema(json!({"view":{"enum":["iso","top","front"]},"base_revision":{"type":"integer","minimum":0},"ops":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object"}}}),&["base_revision","ops"])},
+        {"name":"maker_edit","description":"Set view to iso, top or front for an inline construction image. Apply a typed revision-pinned batch to this virtual scene. Use add, set, remove, duplicate, pattern, snap, remember, import_assembly, stamp or clear.","inputSchema":schema(json!({"lighting":{"type":"boolean","description":"Optional depth-based contact shading. Defaults off."},"view":{"enum":["iso","top","front"]},"base_revision":{"type":"integer","minimum":0},"ops":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object"}}}),&["base_revision","ops"])},
         {"name":"maker_history","description":"Undo or redo a revision in this virtual scene.","inputSchema":schema(json!({"base_revision":{"type":"integer","minimum":0},"action":{"enum":["undo","redo"],"type":"string"}}),&["base_revision","action"])},
-        {"name":"maker_preview","description":"Set view to iso, front or top for a 320x208 construction image. Optional id isolates one object. Set since only for identical framing to skip unchanged revisions.","inputSchema":schema(json!({"view":{"enum":["iso","front","top"]},"since":{"type":"integer","minimum":0},"id":{"type":"string","maxLength":64},"revision":{"type":"integer","minimum":0}}),&[])}
+        {"name":"maker_preview","description":"Set view to iso, front or top for a 320x208 construction image. Optional id isolates one object. Set since only for identical framing to skip unchanged revisions.","inputSchema":schema(json!({"lighting":{"type":"boolean","description":"Optional depth-based contact shading. Defaults off."},"view":{"enum":["iso","front","top"]},"since":{"type":"integer","minimum":0},"id":{"type":"string","maxLength":64},"revision":{"type":"integer","minimum":0}}),&[])}
     ]})
 }
 fn compact(r:&Value)->Value{
@@ -78,13 +78,14 @@ fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
         "maker_edit"=>{
             let mut args=call.arguments;
             let view=take_option(&mut args,"view")?;
+            let lighting=take_option::<bool>(&mut args,"lighting")?.unwrap_or(false);
             let e:Edit=parse(args)?;
             let prior=s.project.revision;
             let r=s.edit(e)?;
             expire_delta(s,prior,&r)?;
             let mut result=compact(&r);
             if let Some(view)=view {
-                match vision::scene(&s.project,None,view,result.clone()){
+                match vision::scene(&s.project,None,view,lighting,result.clone()){
                     Ok(image)=>return Ok(image),
                     Err(error)=>result["preview_error"]=json!(error),
                 }
@@ -105,7 +106,7 @@ fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
             if let Some(camera)=a.view {
                 if a.id.as_ref().is_some_and(|id|!s.project.objects.contains_key(id)){return Err("Unknown object in this scene.".into());}
                 if a.since==Some(s.project.revision){return Ok(json!({"revision":s.project.revision,"unchanged":true}));}
-                return vision::scene(&s.project,a.id.as_deref(),camera,json!({"revision":s.project.revision,"id":a.id}));
+                return vision::scene(&s.project,a.id.as_deref(),camera,a.lighting,json!({"revision":s.project.revision,"id":a.id}));
             }
             let view=format!("http://{host}");
             if let Some(id)=a.id {

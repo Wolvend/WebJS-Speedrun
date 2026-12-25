@@ -59,6 +59,12 @@ async function run(){
     const top=await rpc('maker_preview',{id:'bench-a',revision:1,view:'top'});
     checkImage(top);
     assert.notEqual(top.content[1].data,result.content[1].data);
+    const lit=await rpc('maker_preview',{id:'bench-a',revision:1,view:'top',lighting:true});
+    checkImage(lit);
+    assert.equal(data(lit).lighting,true);
+    assert.equal(data(top).lighting,false);
+    assert.notEqual(lit.content[1].data,top.content[1].data);
+    assert.deepEqual(data(lit).visible_ids,data(top).visible_ids);
     const skip=await rpc('maker_preview',{view:'top',id:'bench-a',since:1});
     assert.equal(skip.content.length,1);
     assert.equal(data(skip).unchanged,true);

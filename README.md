@@ -59,6 +59,8 @@ The Rust CPU renderer returns a JPEG alongside the usual MCP text. It uses orien
 | maker_preview | `{"view":"top","since":3}` | Skip the image at revision 3. Reuse since only for the same scene, view and object. |
 | maker_edit | `{"base_revision":3,"ops":[{"op":"set","id":"ferry","yaw":15}],"view":"iso"}` | Commit and see the scene in one call. A preview_error after success means the edit already committed. |
 
+Set `"lighting":true` alongside view in maker_preview or maker_edit for optional screen-space contact shading and warm highlights. Lighting defaults off. Omit since when changing lighting, camera or object.
+
 Search uses local word associations. Try HVAC, seating, tropical, hospital, underwater or skyline. Omit sheet and view for text-only replies.
 
 ## Agent guidance
