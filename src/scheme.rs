@@ -1,5 +1,16 @@
 //! Compact mixed-use sections. One bay schedule drives preview and construction.
 use super::*;
+#[path = "elevation.rs"]
+pub mod elevation;
+#[path = "hall.rs"]
+mod hall;
+fn reverse_room(role: &str) -> &str {
+    match role {
+        "private" => "lounge",
+        "lounge" => "private",
+        _ => role,
+    }
+}
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scheme {
@@ -9,6 +20,12 @@ pub struct Scheme {
     #[serde(default)]
     spiral: bool,
     suites: Option<bool>,
+    sides: Option<u8>,
+    hall_density: Option<f32>,
+    balconies: Option<f32>,
+    window: Option<String>,
+    #[serde(default)]
+    finish: elevation::Finish,
     bays: usize,
     #[serde(default)]
     seed: u32,
@@ -97,7 +114,24 @@ fn spiral(p: &mut Project, key: &str, base: bool, top: bool) -> Result<()> {
         add("box", [-1.55, 0.09, 0.], [0.90, 0.18, 4.], [0.; 3], stone)
     }
     for s in [-1., 1.] {
-        add("box", [0., 1.6, s * 1.94], [4., 3.2, 0.12], [0.; 3], stone);
+        if s < 0. {
+            add("box", [0., 1.6, s * 1.94], [4., 3.2, 0.12], [0.; 3], stone);
+        } else {
+            add(
+                "pane",
+                [0., 1.6, 1.94],
+                [3.62, 3.2, 0.075],
+                [0.; 3],
+                "#598093",
+            );
+            for x in [-1.9, 1.9] {
+                add("box", [x, 1.6, 1.94], [0.2, 3.2, 0.16], [0.; 3], steel);
+            }
+            for x in [-0.9, 0., 0.9] {
+                add("box", [x, 1.6, 1.99], [0.075, 3.2, 0.13], [0.; 3], steel);
+            }
+            add("box", [0., 0.13, 1.99], [4., 0.26, 0.18], [0.; 3], stone);
+        }
         add(
             "box",
             [-1.94, 1.6, s * 1.28],
@@ -193,7 +227,15 @@ fn spiral(p: &mut Project, key: &str, base: bool, top: bool) -> Result<()> {
     builder::define(p, key.into(), builder::Definition { version: 1, nodes })
 }
 
-fn module(p: &mut Project, key: &str, role: &str, width: f32, depth: f32) -> Result<()> {
+fn module(
+    p: &mut Project,
+    key: &str,
+    role: &str,
+    width: f32,
+    depth: f32,
+    face: elevation::Face,
+    (double, density, lobby): (bool, f32, bool),
+) -> Result<()> {
     if p.models.contains_key(key) {
         return Err("Choose a fresh building name".into());
     }
@@ -222,9 +264,34 @@ fn module(p: &mut Project, key: &str, role: &str, width: f32, depth: f32) -> Res
     if role == "hall" {
         add("box", [0., 0.09, 0.], [width, 0.18, 2.4], wall);
         add("box", [0., 3.14, 0.], [width, 0.12, 2.4], wall);
-        add("box", [0., 1.63, -1.14], [width, 2.9, 0.12], wall);
-        add("box", [0., 1.12, -1.03], [width, 0.07, 0.08], wood);
-        add("box", [0., 0.26, -1.06], [width, 0.16, 0.04], steel);
+        if !double {
+            add("box", [0., 0.89, -1.14], [width, 1.42, 0.12], wall);
+            add("box", [0., 2.87, -1.14], [width, 0.42, 0.12], wall);
+            add(
+                "pane",
+                [0., 2.13, -1.14],
+                [width - 0.34, 1.06, 0.05],
+                "#789dab",
+            );
+            for sign in [-1., 1.] {
+                add(
+                    "box",
+                    [sign * (width / 2. - 0.085), 2.13, -1.14],
+                    [0.17, 1.06, 0.12],
+                    wood,
+                );
+                add(
+                    "box",
+                    [sign * width / 6., 2.13, -1.14],
+                    [0.06, 1.06, 0.12],
+                    steel,
+                );
+            }
+            add("box", [0., 1.61, -1.2], [width, 0.09, 0.34], steel);
+            add("box", [0., 1.12, -1.03], [width, 0.07, 0.08], wood);
+            add("box", [0., 0.26, -1.06], [width, 0.16, 0.04], steel);
+        }
+        hall::props(face.seed, density, width, face.end, lobby, &mut add);
         add("box", [0., 0.19, 0.], [width, 0.02, 1.36], accent);
         add("box", [0., 3.05, 0.], [1.6, 0.06, 0.28], "#ffc478");
     } else {
@@ -257,12 +324,6 @@ fn module(p: &mut Project, key: &str, role: &str, width: f32, depth: f32) -> Res
                     wood,
                 );
             }
-            add(
-                "box",
-                [(width / 4. + 0.30) * s, 1.63, (depth / 2. - 0.06)],
-                [width / 2. - 0.84, 2.9, 0.12],
-                wood,
-            );
         }
         if private {
             add(
@@ -279,49 +340,8 @@ fn module(p: &mut Project, key: &str, role: &str, width: f32, depth: f32) -> Res
                 wood,
             );
         }
-        add(
-            "box",
-            [0., 2.79, (depth / 2. - 0.06)],
-            [1.44, 0.58, 0.12],
-            wood,
-        );
-        if role != "lobby" {
-            add(
-                "pane",
-                [0., 1.34, (depth / 2. - 0.06)],
-                [1.44, 2.32, 0.05],
-                "#558091",
-            )
-        }
+        face.build(role, width, depth, &mut add);
         add("box", [0., 3.04, 0.], [1.15, 0.08, 0.24], "#ffc478");
-        if role != "lobby" {
-            add(
-                "box",
-                [0., 0.34, depth / 2. + 0.12],
-                [1.84, 0.12, 0.39],
-                steel,
-            );
-            add(
-                "box",
-                [0., 2.64, depth / 2. + 0.22],
-                [2.05, 0.1, 0.55],
-                wood,
-            );
-            for x in [-0.71, 0.71] {
-                add(
-                    "box",
-                    [x, 1.45, depth / 2. + 0.02],
-                    [0.07, 2.34, 0.14],
-                    steel,
-                );
-            }
-            add(
-                "box",
-                [0., 1.15, depth / 2. + 0.04],
-                [1.42, 0.045, 0.08],
-                steel,
-            );
-        }
         let dx = (width - 4.) / 2.;
         if lounge {
             // A short galley, away from the route between entrance and bedroom.
@@ -602,7 +622,28 @@ impl Scheme {
     fn residential(&self, f: usize) -> bool {
         self.paired() && ((self.kind == "apartment" && f >= 1) || (self.kind == "mixed" && f >= 2))
     }
+    fn double(&self) -> bool {
+        self.sides.map_or(
+            self.kind == "hotel" || (self.kind == "apartment" && self.bays >= 6),
+            |n| n == 2,
+        )
+    }
     fn schedule(&self) -> Result<Vec<Vec<&'static str>>> {
+        if self
+            .window
+            .as_deref()
+            .is_some_and(|v| v != "wildcard" && !elevation::WINDOWS.contains(&v))
+        {
+            return Err("Unknown window style".into());
+        }
+        if !matches!(self.sides, None | Some(1 | 2))
+            || !range(self.hall_density.unwrap_or(0.55), 0., 1.)
+        {
+            return Err("Use sides 1 or 2 and hall_density in 0..1".into());
+        }
+        if !range(self.balconies.unwrap_or(0.), 0., 1.) {
+            return Err("Use balconies in 0..1".into());
+        }
         if !valid_id(&self.id)
             || !(2..=24).contains(&self.floors)
             || !(3..=16).contains(&self.bays)
@@ -669,6 +710,7 @@ impl Scheme {
                     .map(|r| match r[c] {
                         "lobby" => 5.8f32,
                         "living" | "lounge" => 5.2,
+                        "private" if self.double() => 5.2,
                         "private" => 4.4,
                         "shop" => 4.6,
                         "office" => 4.4,
@@ -690,19 +732,47 @@ impl Scheme {
     pub fn inspect(&self) -> Result<Value> {
         let rooms = self.schedule()?;
         let dims = self.dimensions(&rooms);
-        let gross = 32. + dims.iter().map(|[w, d]| w * (d + 2.4)).sum::<f32>();
+        let rear = self.double().then(|| {
+            rooms
+                .iter()
+                .map(|row| row.iter().map(|r| reverse_room(r)).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        });
+        let sides = 1 + self.double() as usize;
+        let gross = 32.
+            + dims
+                .iter()
+                .map(|[w, d]| w * (d * sides as f32 + 2.4))
+                .sum::<f32>();
         let clear: Vec<_> = dims.iter().map(|[w, d]| (w - 0.24) * (d - 0.24)).collect();
-        let units:Vec<_>=rooms.iter().enumerate().flat_map(|(floor,row)|{
-          let clear=&clear;
-          row.iter().enumerate().filter_map(move |(c,kind)|(*kind=="lounge").then(||json!({"floor":floor,"entry":c,"bedroom":c+1,"combined_clear_m2_before_bath_partitions":clear[c]+clear[c+1]})))
-        }).collect();
+        let mut units = vec![];
+        let mut balcony_count = 0;
+        let mut windows = BTreeMap::new();
+        for (i, bank) in std::iter::once(&rooms).chain(rear.iter()).enumerate() {
+            for (f, row) in bank.iter().enumerate() {
+                for (c, role) in row.iter().enumerate() {
+                    if *role == "lounge" {
+                        let b = if i == 0 { c + 1 } else { c - 1 };
+                        units.push(json!({"floor":f,"side":if i==0{"front"}else{"rear"},"entry":c,"bedroom":b,"combined_clear_m2_before_bath_partitions":clear[c]+clear[b]}));
+                    }
+                    let face = self.face(role, f, c);
+                    if let Some(style) = face.window {
+                        *windows.entry(style).or_insert(0usize) += 1;
+                    }
+                    if face.balcony {
+                        balcony_count += 1
+                    }
+                }
+            }
+        }
         Ok(
-            json!({"suites":units,"west":"elevator","east":if self.spiral{"spiral"}else{"return stairs"},"hall_width_m":2.4,"room_clear_m2":clear,"bays_m":dims,"floor_height_m":3.2,"gross_plate_m2":gross,"gross_plate_ft2":gross*10.76391,"floors_bottom_up":rooms}),
+            json!({"sides":sides,"hall_density":self.hall_density.unwrap_or(0.55),"rear_floors_bottom_up":rear,"window_counts":windows,"window":self.window,"balcony_count":balcony_count,"balcony_depth_m":1.55,"suites":units,"west":"elevator","east":if self.spiral{"spiral"}else{"return stairs"},"hall_width_m":2.4,"room_clear_m2":clear,"bays_m":dims,"floor_height_m":3.2,"gross_plate_m2":gross,"gross_plate_ft2":gross*10.76391,"floors_bottom_up":rooms}),
         )
     }
     pub fn build(self, p: &mut Project) -> Result<()> {
         let schedule = self.schedule()?;
         let dims = self.dimensions(&schedule);
+        self.roof(p, &dims)?;
         let mut modules = std::collections::BTreeSet::new();
         for (f, row) in schedule.iter().enumerate() {
             let position = |x, z| {
@@ -715,13 +785,52 @@ impl Scheme {
                 for (kind, name, z) in [
                     (*role, format!("{}-{f}-{c}", self.id), depth / 2. - 2.),
                     ("hall", format!("{}-hall-{f}-{c}", self.id), -3.2),
-                ] {
-                    let key = format!("{}-{kind}-{c}", self.id);
+                    (
+                        reverse_room(role),
+                        format!("{}-rear-{f}-{c}", self.id),
+                        -4.4 - depth / 2.,
+                    ),
+                ]
+                .into_iter()
+                .take(2 + self.double() as usize)
+                {
+                    let rear = z < -4.;
+                    let lobby = kind == "hall" && *role == "lobby";
+                    let mut face = self.face(kind, f, c);
+                    if rear {
+                        face.end = -face.end;
+                    }
+                    let key = format!(
+                        "{}-{kind}-{c}{}",
+                        self.id,
+                        if lobby {
+                            "-mail"
+                        } else if face.alternate {
+                            "-seat"
+                        } else if face.balcony {
+                            "-deck"
+                        } else {
+                            ""
+                        }
+                    );
+                    let key = if rear && face.end != 0 {
+                        format!("{key}-r")
+                    } else {
+                        key
+                    };
                     if modules.insert(key.clone()) {
-                        module(p, &key, kind, width, depth)?
+                        module(
+                            p,
+                            &key,
+                            kind,
+                            width,
+                            depth,
+                            face,
+                            (self.double(), self.hall_density.unwrap_or(0.55), lobby),
+                        )?
                     }
                     let mut o = Object::new(&name, &key, position(cursor + width / 2., z));
-                    o.yaw = self.yaw;
+                    o.yaw = self.yaw + if rear { 180. } else { 0. };
                     insert(&mut p.objects, o)?;
                 }
                 cursor += width;

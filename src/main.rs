@@ -209,6 +209,7 @@ struct AtRevision { base_revision: u64 }
 enum Op {
     Arrange(arrange::Request),
     Scheme(scheme::Scheme),
+    FacadeKit(scheme::elevation::Kit),
     Lift{id:String,floor:usize},
     ImportModel{id:String,key:String,detail:Option<u8>,scale:Option<f32>,#[serde(default)] paint:BTreeMap<String,String>},
     DeriveModel{id:String,source:String,#[serde(default)] patches:builder::Overrides},
@@ -411,7 +412,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         Op::Compose(r)=>spatial::build(objects,r)?,
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Lift{..}|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Lift{..}|Op::FacadeKit(_)|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -563,6 +564,7 @@ impl State {
                 }
                 Op::Key{id,frame,value}=>motion::key(&mut next,id,frame,value)?,
                 Op::Clear=>{next.objects.clear();next.timeline=Default::default();}
+                Op::FacadeKit(r)=>r.build(&mut next)?,
                 Op::Scheme(r)=>r.build(&mut next)?,
                 Op::Lift{id,floor}=>scheme::call(&mut next,&id,floor)?,
                 Op::Arrange(r)=>arrange::arrange(&mut next,r)?,
@@ -753,6 +755,13 @@ fn handle(mut req:Request,state:&mut State,host:&str,ushbar:Option<&str>) {
             vision::selection(&state.project,&query.ids,query.view,query.lighting,json!({"revision":query.revision}))
         });
         match result {
+            Ok(data)=>json_response(req,200,data),
+            Err(error)=>json_response(req,422,json!({"error":error})),
+        }
+        return;
+    }
+    if url=="/api/elevations" {
+        match body::<scheme::elevation::Samples>(&mut req).and_then(|s|s.render()){
             Ok(data)=>json_response(req,200,data),
             Err(error)=>json_response(req,422,json!({"error":error})),
         }

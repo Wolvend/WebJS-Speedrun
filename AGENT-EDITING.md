@@ -106,6 +106,31 @@ The five weights cover density, base profile, crown profile, twist magnitude
 and handedness. Orientation and furniture are fixed within a batch so the
 comparison is about geometry. The ranker does not learn from screenshots.
 
+## Exterior kits
+
+Use `maker_inspect` with
+`{"facade_kit":{"id":"front","piece":"balcony","count":12,"width":5,"finish":"brick","seed":42}}`
+to get the part count per definition, expanded instances and total span.
+Use the same fields with `"op":"facade_kit"` in a revision-checked
+`maker_edit`. Choose picture, bedroom, office, balcony, entry, shop,
+vent, stair or cornice. Width is 4–7 m. Each strip has 1–32 bays with
+a shared editable `kit-<id>` model. Position is the first bay center at
+slab base, +X advances along the row, +Z faces out, and yaw is degrees.
+These are standalone panels. They do not cut holes in existing walls.
+The browser gallery uses opaque glass swatches for legibility.
+
+For a window panel, use a `piece` from the `windows` list on
+`maker_inspect` with `facade_kit`. A scheme can use any of those names
+as `window`. Choose `wildcard` for role-aware selection by column.
+The preview reports `window_counts` for styled bays. These windows
+never replace the main entrance, ventilation grilles or balcony doors.
+
+A scheme accepts `finish` (limestone, brick or graphite) and
+`balconies` (0–1 probability per eligible column). By default lounge
+and living stacks get decks, bedroom stacks have a 37% chance.
+Ground and nonresidential rooms are excluded. The preview reports
+`balcony_count` and `balcony_depth_m`. Plate area excludes the decks.
+
 ## Furniture and building schedules
 
 Use `maker_edit` with the current base revision and `ops` such as
@@ -207,3 +232,24 @@ example, `clearance at sample 33 against beam/p0` identifies a nearby
 object and its resolved part index. Inspect and correct the obstruction
 before rerunning. Older lofts without the new entry platform may fail
 support checks. Existing projects are never silently rebuilt.
+
+### Corridor layout and second frontage
+
+Run `scheme apartment home 5 5 sides=2 hall=1 window=wildcard` in the editor.
+For virtual MCP, preview with maker_inspect under `scheme` and submit the same fields
+with maker_edit in an ops array.
+
+```json
+{"op":"scheme","kind":"apartment","id":"home","floors":5,"bays":5,"sides":2,"hall_density":1,"window":"wildcard","seed":42}
+```
+
+Omit sides for automatic layout. Hotels and apartments at least six bays wide
+use two banks (hotels at any width). Force 1 for a glazed corridor or 2 for
+outward-facing rooms across a shared hall. Rear IDs follow `home-rear-floor-column`.
+Inspect rear_floors_bottom_up and suite side before addressing a bay.
+A second bank uses more floor area and instances. Check site depth before building.
+Hall density is stepped. Zero keeps the basic runner and ceiling lights. Positive
+values add plates and end signs, 0.23 adds lobby mailboxes and seeded furniture or
+fire equipment, 0.55 adds plants, 0.8 adds sconces in middle bays. The default
+is 0.55. Decorations occupy one edge to preserve the main walking lane.
+These are schematic models without building-code certification.

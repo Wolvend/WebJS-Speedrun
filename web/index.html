@@ -45,6 +45,14 @@
 <div id="mb-library-status" role="status" aria-live="polite"></div>
 </details>
 </dialog>
+<dialog id="elevations" aria-label="Façade pieces">
+ <div class="pane-head"><h2>Façade pieces</h2><button id="elev-close">Close</button></div>
+ <div class="pane-head"><select id="elev-page" aria-label="Piece family"><option value="0">Façade kit</option><option value="1">Windows · 1</option><option value="2">Windows · 2</option></select><select id="elev-finish" aria-label="Finish"><option value="limestone">Limestone</option><option value="brick">Brick</option><option value="graphite">Graphite</option></select>
+ <label>Bay width (m) <input id="elev-width" required type="number" min="4" max="7" step=".1" value="4.8"></label>
+ <label>Repeat <input id="elev-count" required type="number" min="1" max="32" value="1"></label></div>
+ <p id="elev-status"></p>
+ <div id="elev-grid"></div>
+</dialog>
 <dialog id="walk" aria-label="Walk routes">
   <div class="pane-head"><h2>Walk routes</h2><button id="walk-close">Close</button></div>
   <div class="pane-head"><select id="walk-floor" aria-label="Floor"></select><button id="walk-arrange">Arrange rooms</button><button id="walk-refresh">Refresh</button></div>

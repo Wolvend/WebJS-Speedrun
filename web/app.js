@@ -86,6 +86,22 @@ geometries.cushion=new THREE.BoxGeometry(1,1,1,5,5,5);
     position.setXYZ(i,inner.x,inner.y,inner.z);
   }
 }
+// Shared normalized surrounds. Both sides of the opening remain visible in 3D.
+{
+  const solid=shape=>new THREE.ExtrudeGeometry(shape,{depth:1,bevelEnabled:false,curveSegments:24}).translate(0,0,-.5);
+  const square=new THREE.Shape();
+  square.moveTo(-.5,-.5);square.lineTo(.5,-.5);square.lineTo(.5,.5);square.lineTo(-.5,.5);square.closePath();
+  const circle=new THREE.Path();circle.absarc(0,0,.44,0,Math.PI*2,true);square.holes.push(circle);
+  geometries.oculus=solid(square);
+  const rim=new THREE.Shape();rim.absarc(0,0,.5,0,Math.PI*2,false);rim.holes.push(circle);
+  geometries.rim=solid(rim);
+  const cap=new THREE.Shape();cap.moveTo(-.5,-.5);cap.lineTo(-.5,.5);cap.lineTo(.5,.5);cap.lineTo(.5,-.5);
+  cap.absellipse(0,-.5,.5,1,0,Math.PI,false,0);
+  geometries.archcap=solid(cap);
+  const band=new THREE.Shape();band.absellipse(0,-.5,.5,1,0,Math.PI,false,0);
+  band.lineTo(-.45,-.5);band.absellipse(0,-.5,.45,.9,Math.PI,0,true,0);band.closePath();
+  geometries.archrim=solid(band);
+}
 geometries.tread=new THREE.BoxGeometry(1,1,1);
 {
  const p=geometries.tread.attributes.position;
@@ -244,6 +260,16 @@ standard.onBeforeCompile=shader=>{
       vec3 paving=vec3(.16,.166,.153);
       if(edge<.26) paving=vec3(.056,.064,.069);
       diffuseColor.rgb=mix(paving,diffuseColor.rgb,smoothstep(.35-aa,.35+aa,edge));
+    }
+    if(detail && abs(surface+8.)<.25){
+      vec2 uv=boxPos.xy*boxSize.xy/vec2(.28,.09);
+      uv.x+=mod(floor(uv.y),2.)*.5;
+      vec2 edge=min(fract(uv),1.-fract(uv));
+      vec2 aa=max(fwidth(uv),vec2(.001));
+      vec2 joint=1.-smoothstep(vec2(.014,.043)-aa,vec2(.014,.043)+aa,edge);
+      float fade=1.-smoothstep(.23,.85,max(aa.x,aa.y));
+      float tone=fract(sin(dot(floor(uv),vec2(47.2,13.5)))*14347.3);
+      diffuseColor.rgb=mix(diffuseColor.rgb*(1.+(tone-.5)*.26*fade),vec3(.49,.39,.29),max(joint.x,joint.y)*fade*.58);
     }
     if(abs(surface+7.)<.25){
       float ix=(boxPos.z+.5)*22.;
@@ -482,6 +508,7 @@ function buildMesh(batch,material,source=objects){
         const n=Math.sin(o.p[0]*12.99+o.p[1]*78.23+o.p[2]*41.7)*43758.54;
         finish[i]=.5+Math.max(0,n-Math.floor(n)-.7)*5;
       }else if(o.color==='#395867'&&batch.shape==='box'&&Math.abs(o.s[2]-.052)<.0001)finish[i]=-3;
+      else if(batch.shape==='box'&&o.color==='#b86148')finish[i]=-8;
       else if(batch.shape==='spines')finish[i]=-7;
       else if(o.color==='#364e69'&&batch.shape==='box')finish[i]=-6;
       else if(batch.shape==='woven')finish[i]=-4;
@@ -1081,10 +1108,14 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='facades'||verb==='windows'){ $('elev-page').value=verb==='windows'?'1':'0';return openElevations();}
   if(verb==='section')return section(args[0],Number(args[1]??1),Number(args[2]??0));
   if(verb==='scheme'){
-    const [kind='mixed',id=unique('wing'),floors='4',bays='5']=args;
-    await change([{op:'scheme',kind,id,spiral:args[4]==='spiral',floors:Number(floors),bays:Number(bays),seed:42,position:[target.x,0,target.z]}]);
+    const [kind='mixed',id=unique('wing'),floors='4',bays='5',...options]=args;
+    const num=k=>{const t=options.find(v=>v.startsWith(k+'='));if(!t)return;const n=t.slice(k.length+1);if(!n||!Number.isFinite(+n))throw Error('Expected a number for '+k);return +n};
+    const rate=options.find(v=>v.startsWith('balconies='));
+    if(rate&&(!rate.slice(10)||!Number.isFinite(Number(rate.slice(10)))))throw Error('Use balconies=0 through balconies=1');
+    await change([{op:'scheme',kind,id,sides:num('sides'),hall_density:num('hall'),window:options.find(v=>v.startsWith('window='))?.slice(7),spiral:options.includes('spiral'),finish:options.find(v=>['brick','graphite','limestone'].includes(v)),balconies:rate?Number(rate.slice(10)):undefined,floors:Number(floors),bays:Number(bays),seed:42,position:[target.x,0,target.z]}]);
     select(id+'-car');return;
   }
   if(verb==='lift')return change([{op:'lift',id:args[0],floor:Number(args[1])}]);
@@ -1739,6 +1770,7 @@ const actions={
     ['Model builder',()=>openBuilder()],
     ['Modular blocks',()=>setTool('blocks')],
     ['World generator',openGenerator],
+    ['Façade pieces',()=>run(openElevations)],
     ['Walk routes',()=>run(()=>openWalk())],
     ['Tower studies',()=>openStudies('',true)],
     ['Lake studies',()=>openStudies('',false)],
@@ -2823,5 +2855,81 @@ async function openWalk(id){
       }
       walkFrame=requestAnimationFrame(tick);
     };
+  }
+}
+
+// One orthographic atlas per finish. Only cropped canvases survive the render.
+const elevationCache=new Map();
+let elevationTicket=0;
+$('elev-close').onclick=()=>$('elevations').close();
+$('elev-page').onchange=$('elev-finish').onchange=()=>run(openElevations);
+async function openElevations(){
+  const ticket=++elevationTicket,finish=$('elev-finish').value;
+  const dialog=$('elevations'),grid=$('elev-grid'),status=$('elev-status');
+  if(!dialog.open)dialog.showModal();
+  grid.replaceChildren();status.textContent='Drawing elevations…';
+  if(!elevationCache.has(finish)){
+    const rows=await api('/api/elevations',{finish});
+    if(ticket!==elevationTicket||!dialog.open)return;
+    elevationCache.set(finish,rows);
+  }
+  const offset=Number($('elev-page').value)*9;
+  const key=finish+offset;
+  if(!elevationCache.has(key))elevationCache.set(key,drawElevations(elevationCache.get(finish).slice(offset,offset+9)));
+  const titles=['Picture window','Bedroom window','Office glazing','Balcony','Entrance','Shopfront','Vent screen','Stair glazing','Cornice','Round arch','Oculus','Projecting bay','Steel grid','Shutters','Clerestory','Ribbon','French window','Twin lights','Factory','Café awning','Oriel','Privacy screen','Sash + planter','Triptych','Porthole','Sunbreakers','Lantern'];
+  status.textContent='Select a piece to place at the view center · Previews use 4.8 m bays';
+  elevationCache.get(key).forEach(({piece,canvas,count},i)=>{
+    const b=document.createElement('button');b.type='button';
+    b.append(canvas,titles[offset+i]+' · '+count);
+    b.onclick=async()=>{
+      if(![...dialog.querySelectorAll('input')].every(input=>input.reportValidity()))return;
+      const width=Number($('elev-width').value),count=Number($('elev-count').value);
+      const id=unique('front');
+      const yaw=90*Math.round(Math.atan2(camera.position.x-target.x,camera.position.z-target.z)/(Math.PI/2));
+      const shift=width*(count-1)/2;
+      const position=[target.x-shift*Math.cos(yaw*degrees),0,target.z+shift*Math.sin(yaw*degrees)];
+      grid.inert=true;
+      try{
+        await change([{op:'facade_kit',piece,id,width,count,finish,seed:42,position,yaw}]);
+        dialog.close();select(id);target.set(position[0]+shift*Math.cos(yaw*degrees),1.6,position[2]-shift*Math.sin(yaw*degrees));
+        const distance=Math.max(6,width*count/camera.aspect*1.35);
+        camera.position.set(target.x+Math.sin(yaw*degrees)*distance,2.5+distance*.14,target.z+Math.cos(yaw*degrees)*distance);invalidate();
+      }catch(e){status.textContent=e.message}
+      finally{grid.inert=false}
+    };
+    grid.append(b);
+  });
+}
+function drawElevations(rows){
+  const stage=new THREE.Scene(),materials=new Map(),eye=new THREE.OrthographicCamera(-9,9,6.75,-6.75,.1,60);
+  stage.background=new THREE.Color('#26313c');
+  eye.position.z=20;
+  const sun=new THREE.DirectionalLight('#ffe6c9',2.65);sun.position.set(5,8,6);
+  stage.add(sun,new THREE.HemisphereLight('#e4efff','#b8aba3',1.7));
+  const old=renderer.getSize(new THREE.Vector2()),ratio=renderer.getPixelRatio(),planes=renderer.clippingPlanes;
+  try{
+    rows.forEach(({parts},i)=>{
+      const group=new THREE.Group();
+      group.position.set((i%3-1)*6,(1-Math.floor(i/3))*4.5-1.36,0);
+      group.rotation.set(.24,-.31,0);
+      for(const part of parts){
+        const color=part.shape==='pane'?'#7196ae':part.color;
+        if(!materials.has(color))materials.set(color,new THREE.MeshStandardMaterial({color}));
+        const mesh=new THREE.Mesh(geometries[part.shape],materials.get(color));
+        mesh.position.fromArray(part.p);mesh.scale.fromArray(part.s);mesh.rotation.set(...part.r.map(v=>v*degrees));
+        group.add(mesh);
+      }
+      stage.add(group);
+    });
+    renderer.clippingPlanes=[];renderer.setPixelRatio(1);renderer.setSize(864,648,false);
+    renderer.render(stage,eye);
+    return rows.map(({piece,parts},i)=>{
+      const tile=document.createElement('canvas');tile.width=288;tile.height=216;
+      tile.getContext('2d').drawImage(renderer.domElement,i%3*288,Math.floor(i/3)*216,288,216,0,0,288,216);
+      return {piece,canvas:tile,count:parts.length};
+    });
+  }finally{
+    for(const material of materials.values())material.dispose();
+    renderer.clippingPlanes=planes;renderer.setPixelRatio(ratio);renderer.setSize(old.x,old.y,false);invalidate();
   }
 }

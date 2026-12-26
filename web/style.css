@@ -171,3 +171,13 @@ dialog#motion{position:fixed;inset:auto 0 58px;margin:auto;width:fit-content;max
 #walk .pane-head{margin:7px 0}
 #walk-map{width:min(100%,58vh);height:auto;cursor:default;margin:auto;border-radius:8px}
 #walk-detail{color:#c0d1d9;font-size:12px}
+
+#elevations{width:min(740px,94vw);background:#171f28;color:#edf2f6;border:1px solid #526070;border-radius:12px}
+#elevations::backdrop{background:#04070bc4}
+#elevations .pane-head{flex-wrap:wrap;gap:10px}
+#elevations input{width:70px}
+#elev-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#elev-grid button{height:auto;padding:5px 5px 9px;text-align:left;background:#26313c;border:1px solid #41505e;border-radius:7px}
+#elev-grid button:hover{border-color:#ffc478}
+#elev-grid canvas{display:block;width:100%;height:auto;margin-bottom:6px}
+#elev-status{color:#bfcfd9;font-size:12px}

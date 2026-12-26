@@ -8,6 +8,12 @@ In an empty project, enter `explore a lake between two cities` or choose **Build
 
 To compare tower designs, open **Build → Tower studies** or enter `explore towers`. The editor renders three options with predicted part counts. Choose **Floor plan** to see room functions, stair routes and the ground-floor exit. A sampled stair check flags missing support, excessive rises and blocked headroom between occupied floors. **Reroll rooms** keeps the exterior fixed. **Prefer these rooms** teaches the project to favor the new furnishing over the previous one. Preferences for architecture and landscapes are stored separately.
 
+Open **Build → Façade pieces** or type `facades`. Choose a finish, a 4–7 m bay width and up to 32 repeats. Click a thumbnail to place a strip at ground level facing the camera. Thumbnails use fixed 4.8 m dimensions, with one cached sheet per finish.
+
+Type `windows` for 18 additional styles, including round arches, bay windows, café awnings, industrial grids and clerestories. Append `window=arch` or `window=wildcard` to a scheme command for eligible bays.
+
+For a complete exterior try `scheme apartment home 5 5 spiral brick balconies=0.8`. The balcony value is a seeded probability per eligible stack. Use 0 to turn them off or 1 for every eligible upper residential bay. Other finishes are limestone and graphite. Existing saved models retain their geometry.
+
 Enter `scheme apartment home 3 5 spiral` to build a three-level apartment wing. Type `section home 1 0` for a cutaway of the first apartment above the lobby. Use `section home 1 2` for its neighbor and `section off` to restore the camera. A pair shares a single hallway entrance. An odd bay becomes a utility room.
 
 Enter `scheme mixed wing 4 5` to create four floors of five bays with a shared rear corridor, stair enclosure and elevator. Append `spiral` to the scheme command for a helical stair with a handrail. Enter `lift wing 2` to call the car to level 2. Replace mixed with hotel, apartment, office or retail. These are layout studies for 3D scenes.
@@ -267,3 +273,24 @@ Auto and Eco hide the furniture batch of distant chunks at nominal 70 m and 32 m
 The optional --ushbar flag adds POST /mcp at the editor's bound loopback address. Supply an explicit --project and a dedicated random USHBAR_MCP_SPEEDRUN value (32–128 base64url characters) through the launch environment. Configure the Workbench client with that environment-variable name and set USHBAR_MCP_SPEEDRUN_ENDPOINT to the exact local /mcp URL. Never put token values into a prompt or command line. Review operations in the host. Use --asset-db to opt into a model library. Stdio remains available with --mcp.
 
 For an isolated integration run, set USHBAR_SOURCE to a trusted Ushbar source checkout containing workbench_mcp_connections.py and SPEEDRUN_MAKER_BIN to the compiled Maker executable. Use Python with pywin32 on Windows. Run python tools/ushbar-smoke.py. Add --demo projects/arcade.json to retain a new scene after the smoke test. The test creates a temporary connection, previews, commits, refits and undoes the refit. No live desktop settings are changed.
+
+### Corridor layout and second frontage
+
+Run `scheme apartment home 5 5 sides=2 hall=1 window=wildcard` in the editor.
+For virtual MCP, preview with maker_inspect under `scheme` and submit the same fields
+with maker_edit in an ops array.
+
+```json
+{"op":"scheme","kind":"apartment","id":"home","floors":5,"bays":5,"sides":2,"hall_density":1,"window":"wildcard","seed":42}
+```
+
+Omit sides for automatic layout. Hotels and apartments at least six bays wide
+use two banks (hotels at any width). Force 1 for a glazed corridor or 2 for
+outward-facing rooms across a shared hall. Rear IDs follow `home-rear-floor-column`.
+Inspect rear_floors_bottom_up and suite side before addressing a bay.
+A second bank uses more floor area and instances. Check site depth before building.
+Hall density is stepped. Zero keeps the basic runner and ceiling lights. Positive
+values add plates and end signs, 0.23 adds lobby mailboxes and seeded furniture or
+fire equipment, 0.55 adds plants, 0.8 adds sconces in middle bays. The default
+is 0.55. Decorations occupy one edge to preserve the main walking lane.
+These are schematic models without building-code certification.
