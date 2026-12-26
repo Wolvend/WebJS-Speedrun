@@ -58,6 +58,12 @@ async function run(){
       }
     }
     console.log('Loft',estimate,'median MCP dry runs in ms (ribbon,loft)',samples.map(a=>a.sort((a,b)=>a-b)[10]));
+    for(const kind of ['hotel','office','apartment','mixed','retail']){
+      for(const [bays,floors] of [[3,2],[16,24]]){
+        const check=await dry({op:'scheme',id:'sizecheck',kind,bays,floors,prop_density:1,seed:42});
+        assert.equal(check.isError,false,kind+' '+bays+'x'+floors+JSON.stringify(check).slice(0,160));
+      }
+    }
     const scheme={id:'hotel',kind:'hotel',floors:4,bays:5,seed:42,spiral:true};
     const apartment={...scheme,kind:'apartment',floors:3};
     assert.equal(data(await rpc('maker_inspect',{scheme:{...apartment,balconies:1,finish:'brick'}})).balcony_count,8);
@@ -348,6 +354,15 @@ async function run(){
     assert.equal(trained.room_votes,1);
     assert.equal(trained.votes,1);
     assert.equal(trained.choices[2].op.room_seed,42);
+    const guess=async spec=>data(await rpc('maker_inspect',{scheme:spec}));
+    assert.ok((await guess(apartment)).front_props.every(x=>Math.abs(x-.55)<.001));
+    const propsVote=await rpc('maker_edit',{base_revision:(await access()).revision,ops:[{op:'prefer_props',winner:1,loser:0,area:24}]});
+    assert.equal(propsVote.isError,false);
+    assert.ok((await guess(scheme)).front_props.every(x=>x>.55));
+    assert.ok((await guess({...scheme,prop_density:0})).rear_props.every(x=>x===0));
+    const resetProps=await rpc('maker_edit',{base_revision:(await access()).revision,ops:[{op:'reset_prop_taste'}]});
+    assert.equal(resetProps.isError,false);
+    assert.ok((await guess(scheme)).rear_props.every(x=>Math.abs(x-.55)<.001));
     console.log('Stair test',open.rooms,broken.reachable,fixed.reachable);
     console.log('Native virtual MCP passed: five tools; blocked shell, URL and path; shared browser revision; foreign origin rejected.');
   }finally{

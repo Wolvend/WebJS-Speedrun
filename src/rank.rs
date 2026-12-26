@@ -297,3 +297,65 @@ fn learns_compact_furniture() {
     println!("Compact furniture on unseen seeds: {compact}/100");
     assert!(compact >= 80);
 }
+
+// Learn from explicit comparisons only. Area is clear floor space, in square metres.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PropVote {
+    winner: f32,
+    loser: f32,
+    area: f32,
+}
+fn prop_features(d: f32, area: f32) -> [f32; 5] {
+    let x = d * 2. - 1.;
+    let a = ((area - 24.) / 16.).clamp(-1., 1.);
+    [x, x * x, x * a, x * x * a, x * a.abs()]
+}
+impl Taste {
+    pub fn props(&mut self, v: PropVote) -> Result<()> {
+        if !range(v.area, 0.1, 1000000.)
+            || !range(v.winner, 0., 1.)
+            || !range(v.loser, 0., 1.)
+            || v.winner == v.loser
+        {
+            return Err(
+                "Compare distinct densities in 0..1 and specify floor area in square metres".into(),
+            );
+        }
+        self.adjust(
+            prop_features(v.winner, v.area),
+            prop_features(v.loser, v.area),
+        )
+    }
+    pub fn density(&self, area: f32) -> f32 {
+        if self.votes == 0 {
+            return 0.55;
+        }
+        let score = |d: f32| self.score(prop_features(d, area)) - 0.35 * (d - 0.55).powi(2);
+        [0., 0.3, 0.55, 0.7, 1.]
+            .into_iter()
+            .max_by(|a, b| score(*a).total_cmp(&score(*b)))
+            .unwrap()
+    }
+}
+#[test]
+fn prop_transfer() {
+    let mut a = Taste::default();
+    assert_eq!(a.density(24.), 0.55);
+    for _ in 0..3 {
+        a.props(PropVote {
+            winner: 1.,
+            loser: 0.,
+            area: 39.,
+        })
+        .unwrap();
+        a.props(PropVote {
+            winner: 0.,
+            loser: 1.,
+            area: 9.,
+        })
+        .unwrap();
+    }
+    let b: Taste = serde_json::from_value(serde_json::to_value(a).unwrap()).unwrap();
+    assert!(b.density(12.) < b.density(36.));
+}

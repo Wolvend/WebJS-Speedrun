@@ -412,6 +412,27 @@ fn module(
         };
         add("box", [0., 3.04, 0.], [1.15, 0.08, 0.24], "#ffc478");
         let dx = (width - 4.) / 2.;
+        if private || lounge {
+            domestic::outfit(private, width, depth, face.seed, props, wood, &mut add);
+        }
+        if (private || lounge) && props >= 0.65 && cut.left == 0. && cut.right == 0. {
+            let z = depth / 2. - 0.29;
+            add("box", [0., 2.91, z], [width - 0.28, 0.05, 0.055], steel);
+            for side in [-1., 1.] {
+                for j in 0..3 {
+                    add(
+                        "woven",
+                        [
+                            side * (width / 2. - 0.19 - 0.092 * j as f32),
+                            1.64,
+                            z - 0.036 * (j % 2) as f32,
+                        ],
+                        [0.098, 2.50, 0.068],
+                        if j == 1 { "#bca78d" } else { "#ddcfb6" },
+                    );
+                }
+            }
+        }
         if lounge {
             // A short galley, away from the route between entrance and bedroom.
             let left = -width / 2. + 0.13;
@@ -629,6 +650,13 @@ fn module(
         };
         match role {
             "bedroom" | "private" => {
+                if !private && props > 0. {
+                    let x = 1.52 + dx;
+                    add("box", [x, 0.43, -0.68], [0.58, 0.5, 0.56], wood);
+                    domestic::tabletop(1, props, &mut |shape, p, s, c| {
+                        add(shape, [x + p[0], 0.68 + p[1], p[2] - 0.68], s, c)
+                    });
+                }
                 add("box", [0.8 + dx, 0.39, 0.45], [2.05, 0.42, 1.48], wood);
                 add("cushion", [0.8 + dx, 0.71, 0.45], [2.08, 0.24, 1.5], wall);
                 add(
@@ -640,14 +668,23 @@ fn module(
                 for z in [0.09, 0.81] {
                     add("cushion", [1.54 + dx, 0.94, z], [0.45, 0.22, 0.65], wall)
                 }
-                add(
-                    "box",
-                    [-1.53 - dx, 1.31, if private { 0.25 } else { -0.88 }],
-                    [0.68, 2.26, 1.36],
-                    wood,
-                );
+                if private && props >= 0.65 {
+                    domestic::closet(-1.53 - dx, 0.25, wood, &mut add)
+                } else {
+                    add(
+                        "box",
+                        [-1.53 - dx, 1.31, if private { 0.25 } else { -0.88 }],
+                        [0.68, 2.26, 1.36],
+                        wood,
+                    );
+                }
             }
             "living" | "lounge" => {
+                if !lounge {
+                    domestic::tabletop(face.seed, props, &mut |shape, p, s, c| {
+                        add(shape, [p[0], 0.71 + p[1], 0.3 + p[2]], s, c)
+                    });
+                }
                 add("woven", [0., 0.195, 0.16], [2.83, 0.03, 2.36], wood);
                 add(
                     "cushion",
@@ -669,6 +706,13 @@ fn module(
                 add("cylinder", [0., 0.46, 0.3], [0.76, 0.5, 0.76], wood);
             }
             "office" | "lobby" => {
+                domestic::tabletop(
+                    if role == "office" { 2 } else { 1 },
+                    props,
+                    &mut |shape, p, s, c| {
+                        add(shape, [1.34 + dx + p[0], 0.94 + p[1], -0.39 + p[2]], s, c)
+                    },
+                );
                 add("box", [1.35 + dx, 0.56, 0.25], [0.86, 0.76, 1.87], wood);
                 add("box", [1.52 + dx, 1.24, 0.25], [0.1, 0.6, 0.94], steel);
                 add(
@@ -698,9 +742,25 @@ fn module(
                         [0.19, 2.16, 3.25],
                         steel,
                     );
+                    if props > 0. {
+                        let groups = 1 + (props * 3.) as usize;
+                        for j in 0..groups {
+                            let z = (j as f32 - (groups - 1) as f32 / 2.) * 0.66;
+                            let height = 0.12 + 0.04 * ((face.seed as usize + j) % 4) as f32;
+                            add(
+                                "box",
+                                [(1.53 + dx) * side, 1.88 + height / 2., z],
+                                [0.35, height, 0.48],
+                                if j % 2 == 0 { wood } else { accent },
+                            );
+                        }
+                    }
                     for h in 0..4 {
                         let y = 0.42 + 0.48 * h as f32;
                         add("box", [(1.53 + dx) * side, y, 0.], [0.55, 0.08, 3.25], wood);
+                        if h == 3 && props > 0. {
+                            continue;
+                        }
                         add(
                             if role == "shop" { "spines" } else { "box" },
                             [(1.52 + dx) * side, y + 0.19, 0.],
@@ -722,6 +782,28 @@ fn module(
             color,
             0,
         ))
+    }
+    // Step down whole accessory sets before sacrificing any structural part.
+    if nodes.len() > 128 && props > 0. && matches!(role, "private" | "lounge") {
+        let level = if props >= 0.75 {
+            0.74
+        } else if props >= 0.65 {
+            0.64
+        } else if props >= 0.4 {
+            0.39
+        } else {
+            0.
+        };
+        return module(
+            p,
+            key,
+            role,
+            width,
+            depth,
+            face,
+            cut,
+            (double, density, lobby, level),
+        );
     }
     builder::define(p, key.into(), builder::Definition { version: 1, nodes })
 }
@@ -852,6 +934,27 @@ impl Scheme {
                 ]
             })
             .collect()
+    }
+    fn props_for(&self, taste: &rank::Taste, cut: bend::Cut, w: f32, d: f32) -> f32 {
+        self.prop_density
+            .unwrap_or_else(|| taste.density((cut.span(w, 1.2 + d / 2.) - 0.24) * (d - 0.24)))
+    }
+    pub fn preview(&self, taste: &rank::Taste) -> Result<Value> {
+        let mut report = self.inspect()?;
+        let dims = self.dimensions(&self.schedule()?);
+        let levels = |rear: bool| {
+            dims.iter()
+                .enumerate()
+                .map(|(i, &[w, d])| {
+                    let cut = self.cut(i);
+                    self.props_for(taste, if rear { cut.rear() } else { cut }, w, d)
+                })
+                .collect::<Vec<_>>()
+        };
+        report["front_props"] = json!(levels(false));
+        report["rear_props"] = json!(self.double().then(|| levels(true)));
+        report["prop_density"] = json!(self.prop_density);
+        Ok(report)
     }
     pub fn inspect(&self) -> Result<Value> {
         let rooms = self.schedule()?;
@@ -984,7 +1087,12 @@ impl Scheme {
                                 self.double(),
                                 self.hall_density.unwrap_or(0.55),
                                 lobby,
-                                self.prop_density.unwrap_or(0.55),
+                                self.props_for(
+                                    &p.prop_taste,
+                                    if rear { cut.rear() } else { cut },
+                                    width,
+                                    depth,
+                                ),
                             ),
                         )?
                     }

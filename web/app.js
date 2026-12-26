@@ -1113,6 +1113,11 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='preferprops'){
+    if(args.length!==3)throw Error('preferprops winner loser area_m2');
+    const [winner,loser,area]=args.map(Number);return change([{op:'prefer_props',winner,loser,area}]);
+  }
+  if(verb==='resetprops')return change([{op:'reset_prop_taste'}]);
   if(verb==='roundcorner'){
     const [type='glass',r='3',s='90',angle='0']=args,id=unique('round');
     if(![r,s,angle].map(Number).every(Number.isFinite))throw Error('roundcorner glass 3 90 0');

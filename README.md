@@ -323,3 +323,18 @@ Virtual MCP example
 ```
 
 Try `scheme apartment flats 4 5 props=1 hall=0.4`. Set `prop_density` in scheme preview or edit from 0 to 1 (default 0.55). It controls extra tabletop, kitchen and bedside items in paired suites. Zero leaves the original furnishings. Higher values add detail in steps. A seeded table setting uses up to nine parts. Repeated floors share models.
+
+### Apartment details
+
+In paired suites, `scheme apartment home 3 5 balconies=0 props=1` enables the full interior detail test. Use `section home 1 0` to inspect the first pair upstairs. Compare with `props=0` in a fresh project. The numeric virtual MCP field is `prop_density`.
+
+* From 0.25, the galley gets an oven and extractor, and the private bay gets a shoe rack and shower hardware.
+* From 0.5, the entry gets a mirror and key hooks. A soundbar, router and remote accompany the TV.
+* From 0.55 through 0.8 the generator adds bathroom accessories, toaster, hanging garments, storage bins, laundry and books. Curtains are limited to straight bays.
+* The 128-part limit applies per module. Crowded modules retry at lower detail thresholds before dropping any required geometry. The inspect value reports requested density. Reused floors can repeat the same accessory arrangement.
+
+### Learn prop density locally
+
+When a user prefers one density over another, record `preferprops 0.75 0.3 24` for a winner of 0.75, a loser of 0.3 and a 24 m² room. Virtual MCP accepts `{"op":"prefer_props","winner":0.75,"loser":0.3,"area":24}`. Only record explicit choices. Use `resetprops` or `reset_prop_taste` to clear the project preference.
+
+The local pairwise ranker scores five density levels using clear room area. It starts at 0.55. Inspect scheme fields front_props and rear_props before building. An explicit props value takes priority. This affects future generation only. Apartment, office, retail, mixed and hotel schemes share the preference. Their procedural placement rules select the supported surfaces and objects. The ranker learns density only. It does not learn geometry, layouts or object identities.

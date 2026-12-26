@@ -142,6 +142,7 @@ impl Object {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
+    #[serde(default)] prop_taste:rank::Taste,
     #[serde(default)] room_taste:rank::Taste,
     #[serde(default)] architecture_taste:rank::Taste,
     #[serde(default)] taste:rank::Taste,
@@ -152,7 +153,7 @@ struct Project {
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] models:builder::Registry,
 }
 impl Project {
-    fn empty() -> Self { Self { room_taste:Default::default(),architecture_taste:Default::default(),taste:Default::default(),timeline:Default::default(), format:1, revision:0, models:Default::default(), objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
+    fn empty() -> Self { Self { prop_taste:Default::default(),room_taste:Default::default(),architecture_taste:Default::default(),taste:Default::default(),timeline:Default::default(), format:1, revision:0, models:Default::default(), objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
     fn example() -> Self {
         let mut p=Self::empty();
         for (id,model,pos,yaw) in [
@@ -228,6 +229,7 @@ enum Op {
     Prefer(rank::Vote),
     PreferTower(rank::Vote),
     PreferRooms(rank::RoomVote),
+    PreferProps(rank::PropVote), ResetPropTaste,
     ResetRoomTaste,
     ResetTowerTaste,
     ResetTaste,
@@ -412,7 +414,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         Op::Compose(r)=>spatial::build(objects,r)?,
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Lift{..}|Op::FacadeKit(_)|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Lift{..}|Op::FacadeKit(_)|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::PreferProps(_)|Op::ResetPropTaste|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -536,6 +538,8 @@ impl State {
         for op in e.ops {
             if matches!(&op,Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
+                Op::PreferProps(v)=>next.prop_taste.props(v)?,
+                Op::ResetPropTaste=>next.prop_taste=Default::default(),
                 Op::PreferRooms(v)=>next.room_taste.rooms(v)?,
                 Op::ResetRoomTaste=>next.room_taste=Default::default(),
                 Op::PreferTower(v)=>next.architecture_taste.train(v)?,
