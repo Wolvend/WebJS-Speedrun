@@ -24,6 +24,17 @@ mod variants;
 mod civic;
 mod mobility;
 mod wilds;
+mod alpine;
+mod biome;
+mod harbor;
+mod shore;
+mod hydrology;
+mod parking;
+mod junction;
+mod service;
+mod geology;
+mod crag;
+mod massif;
 mod roads;
 mod woodland;
 mod understory;
@@ -63,6 +74,10 @@ fn catalog() -> &'static [Prefab] {
         models.extend(civic::models());
         models.extend(mobility::models());
         models.extend(wilds::models());
+        models.extend(geology::models());
+        models.extend(crag::models());
+        models.extend(harbor::models());
+        models.push(shore::apron());
         models.push(world::terrain());
         models
     })
@@ -85,6 +100,12 @@ struct Object {
     #[serde(default,skip_serializing_if="Option::is_none")] variant:Option<u8>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] roads:Vec<ecology::Street>,
     #[serde(default,skip_serializing_if="Option::is_none")] woodland:Option<f32>,
+    #[serde(default,skip_serializing_if="biome::Biome::defaulted")] biome:biome::Biome,
+    #[serde(default,skip_serializing_if="Option::is_none")] snow_line:Option<f32>,
+    #[serde(default,skip_serializing_if="Option::is_none")] greenery:Option<f32>,
+    #[serde(default)] mountain:bool,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] parking:Vec<parking::Lot>,
+    #[serde(default,skip_serializing_if="Option::is_none")] circle:Option<[f32;3]>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] routes:Vec<Vec<[f32;2]>>,
     #[serde(default,skip_serializing_if="std::ops::Not::not")] village:bool,
     #[serde(default,skip_serializing_if="Option::is_none")] streets:Option<usize>,
@@ -92,7 +113,7 @@ struct Object {
 }
 impl Object {
     fn new(id: &str, name: &str, position: V) -> Self {
-        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None, variant:None, roads:vec![], woodland:None, routes:vec![], village:false, streets:None, heights:vec![] }
+        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None, variant:None, roads:vec![], woodland:None, biome:Default::default(), snow_line:None, greenery:None, mountain:false, parking:vec![], circle:None, routes:vec![], village:false, streets:None, heights:vec![] }
     }
 }
 
@@ -202,12 +223,13 @@ fn validate_objects(objects:&Objects)->Result<usize> {
         if !valid_id(key)||key!=&o.id {return Err("IDs must be unique, short, and alphanumeric with - or _".into());}
         if !o.position.iter().all(|x|range(*x,-32768.,32768.)) || !range(o.yaw,-36000.,36000.) || !range(o.scale,0.02,100.) {return Err(format!("Invalid transform for {key}"));}
         if o.color.as_deref().is_some_and(|s|!valid_color(s)){return Err(format!("Invalid hex color for {key}"));}
-        if (!o.roads.is_empty()||o.woodland.is_some()) && (o.heights.is_empty()||!ecology::valid(&o.roads)||o.woodland.is_some_and(|f|!range(f,0.,1.))){return Err("Invalid region features".into());}
+        if o.circle.is_some_and(|[x,z,r]|o.roads.is_empty()||!range(r,0.001,0.5)||!range(x,r,1.-r)||!range(z,r,1.-r))|| !parking::valid(o){return Err("Invalid parking plan".into());}
+        if (o.mountain||!o.roads.is_empty()||o.woodland.is_some()) && (o.heights.is_empty()||!ecology::valid(&o.roads)||o.woodland.is_some_and(|f|!range(f,0.,1.))){return Err("Invalid region features".into());}
         if !o.routes.is_empty() && (!o.village||o.streets.is_none()||o.routes.len()>8||o.routes.iter().any(|l|!(2..=65).contains(&l.len())||l.iter().flatten().any(|v|!range(*v,0.,1.)))){return Err("Invalid street routes".into());}
         if o.streets.is_some_and(|n|o.heights.is_empty()||!(1..=48).contains(&n)){return Err("Invalid street grid".into());}
         if !o.heights.is_empty(){
-            if o.prefab!="terrain-patch"||o.heights.len()!=1089||o.heights.iter().any(|h|!range(*h,-65536.,65536.)){return Err("Invalid terrain patch".into());}
-            parts+=1089;
+            if o.prefab!="terrain-patch"||!matches!(o.heights.len(),1089|4225)||o.heights.iter().any(|h|!range(*h,-65536.,65536.)){return Err("Invalid terrain patch".into());}
+            parts+=o.heights.len();
         }
         parts+=facade::model(o)?.parts.len();
         if parts>MAX_PARTS {return Err(format!("Primitive limit {MAX_PARTS}"));}
@@ -724,7 +746,7 @@ mod tests{
     use super::*;
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
-        assert_eq!(catalog().len(),144);
+        assert_eq!(catalog().len(),156);
         for (id,kit) in library::kits(){
             assert!(!kit.members.is_empty());
             let mut project=Project::empty();

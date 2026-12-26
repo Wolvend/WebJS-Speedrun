@@ -22,12 +22,35 @@ await p.selectOption('#gen-bend','100');await wait();
 await p.fill('#gen-paint','68');await wait();
 fs.writeFileSync('artifacts/highway.png',Buffer.from(await p.evaluate(()=>document.getElementById('gen-view').toDataURL().split(',')[1]),'base64'));
 await p.selectOption('#gen-style','auto');await wait();
+async function save(name){
+ const text=await p.evaluate(()=>document.getElementById('gen-view').toDataURL().split(',')[1]);
+ fs.writeFileSync('artifacts/'+name+'.png',Buffer.from(text,'base64'));
+}
+await p.selectOption('#gen-parking','retail');
+await p.fill('#gen-circle','100');await wait();await save('district');
+await p.selectOption('#gen-layout','mountain');await wait();
+for(const profile of ['ridge','canyon','mesa','alpine','glacial','gorge','caldera','spires']){
+ await p.selectOption('#gen-profile',profile);await wait();await save(profile);
+}
+await p.fill('#gen-steep','86');await wait();
+for(const [profile,bio] of [['gorge','desert'],['ridge','snow'],['mesa','volcanic']]){
+ await p.selectOption('#gen-profile',profile);await p.selectOption('#gen-bio',bio);await wait();await save(bio);
+}
+await p.selectOption('#gen-bio','auto');await wait();
+if(process.env.WATER)for(const type of ['river','coast','port']){
+ await p.selectOption('#gen-layout',type);await wait();await save(type);
+}
+await p.selectOption('#gen-layout',process.env.FINAL_LAYOUT||'fringe');await wait();
 await p.fill('#gen-seed','41');await wait();
 if(process.env.COMMIT){
  assert.equal(await p.evaluate(()=>speedrunMaker.readState().revision),0);
  await p.click('#gen-apply');await p.waitForFunction(()=>speedrunMaker.readState().revision===1);
  const shot=await p.evaluate(()=>speedrunMaker.capturePair(1088,608,{eye:[-46,46,-73],target:[0,2,0],far:170}).color);
  fs.writeFileSync('artifacts/edge.png',Buffer.from(shot,'base64'));
+ if(process.env.FINAL_LAYOUT==='port'){
+ const capture=await p.evaluate(()=>speedrunMaker.capturePair(1320,740,{eye:[-30,14,-38],target:[2,3,-6],far:160}));
+ for(const type of ['color','depth'])fs.writeFileSync('artifacts/quay-'+type+'.png',Buffer.from(capture[type],'base64'));
+ }
 }
 }finally{await browser.close()}
 })();

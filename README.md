@@ -4,9 +4,23 @@ A Rust-first scene engine and local Three.js editor for fast, observable AI mode
 
 ## Generate a region
 
-Open **Build → World generator**. Preview a seed before adding the region. Wildcard cycles through forest, woodland edge, village, city and megacity using the seed modulo five. Change the color seed independently to compare paint schemes with fixed geometry. The 144 base models include 31 new civic, street, transport and vegetation assets. Variations reuse cached geometry recipes.
+Open **Build → World generator**. Preview a seed before adding the region. Wildcard cycles through forest, woodland edge, village, city and megacity using the seed modulo five. Change the color seed independently to compare paint schemes with fixed geometry. The 156 base models include geology, working harbor, civic, street, transport and vegetation assets. Variations reuse cached geometry recipes.
 
 For virtual MCP world recipes, try `{"id":"edge","layout":"fringe","origin":[0,0,0],"cells":8,"spacing":15,"seed":41,"color_seed":68,"road_style":"main_road","curvature":0.52,"detailed":true}`. Street plans for fringe, city and megacity support auto, main_road, high_street, boulevard and highway. Curvature ranges from 0 to 1. Rust saves lane counts, interrupted marking intervals and crossing positions. The editor paints these onto the terrain. The bypass has no ramps or traffic simulation.
+
+### Terrain and districts
+
+- Choose `mountain` with a `profile` of alpine, ridge, canyon, mesa, gorge, glacial, spires or caldera. Relief is in meters. Steepness, roughness and rockiness are independent 0–1 controls. Azimuth is in degrees. The 65×65 terrain uses drainage and sediment redistribution. Turn off extra details for a 33×33 output. A height field cannot represent overhangs, so the generator seats fractured rock models into steep faces and follows downhill paths for debris.
+- Choose `river`, `coast` or `port` for a 33×33 shoreline. River width is measured in meters with a three-cell minimum. Port regions need 54–400 m across. Quay freeboard is 1.12 m, pier decks sit 0.64 m above the water, and the water surface is level. These are static scenes.
+- Biomes for mountains and shores include auto, temperate, alpine, desert, snow and volcanic. The snow line is a fraction of the local elevation range. Biomes share base meshes.
+- City parking options are auto, none and retail. Parking requires 13 m spacing and up to 12 cells per side. Roundabout chance defaults to zero and admits at most one eligible two-lane junction. Greenery controls planted areas independently of density.
+- A single generated region gets a render-only reflected horizon. These surroundings may repeat and are excluded from the editable scene and exported models. When editing multiple regions, only their actual terrain is rendered.
+
+Example virtual `maker_edit` operation
+
+```json
+{"op":"generate","id":"gorge","origin":[0,0,0],"layout":"mountain","profile":"gorge","biome":"desert","seed":43,"spacing":15,"cells":8,"relief":55,"steepness":0.86,"roughness":0.58,"rockiness":0.65,"detailed":true}
+```
 
 Run `node tools/generator-smoke.cjs http://127.0.0.1:PORT` against an empty editor with Chrome and Playwright installed. Set COMMIT=1 only on a disposable project to also exercise applying the preview.
 

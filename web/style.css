@@ -119,3 +119,5 @@ h1,h2{font-size:15px}.library,.inspector{padding:12px;gap:8px}
 #gen-summary{color:#cfceda;min-height:18px}
 
 #generator .gen-controls{margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(100px,1fr))} #generator #gen-detail{width:18px;accent-color:#a490e8} #generator #gen-view{max-height:42vh;object-fit:contain} #generator{max-height:94vh;overflow:auto}
+
+.gen-controls label[hidden]{display:none}

@@ -82,11 +82,12 @@ const optics={
 };
 standard.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,optics);
-  const vary='varying vec3 boxPos,boxSize; varying vec3 worldPoint; varying float surface;\n';
+  const vary='varying vec3 boxPos,boxSize; varying vec3 worldPoint; varying float surface; varying float steepness;\n';
   shader.vertexShader=vary+'attribute float finish;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
     worldPoint=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
     surface=finish;
+    steepness=1.-abs(normalize(normal/vec3(100.,1.,100.)).y);
     boxPos=position;
     boxSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
   `);
@@ -104,6 +105,12 @@ standard.onBeforeCompile=shader=>{
       return mix(mix(grain(c),grain(c+vec2(1,0)),f.x),
                  mix(grain(c+vec2(0,1)),grain(c+1.),f.x),f.y)-.5;
     }
+    float volumeNoise(vec3 v){
+      vec3 q=vec3(dot(v,vec3(.36,.48,-.8)),dot(v,vec3(-.8,.6,0.)),dot(v,vec3(.48,.64,.6)));
+      vec2 base=q.xy+floor(q.z)*vec2(37.,19.);
+      return mix(fieldNoise(base),fieldNoise(base+vec2(37.,19.)),smoothstep(0.,1.,fract(q.z)));
+    }
+    uniform vec4 climate;
     uniform float waterY;
     uniform bool detail,mirrorPass,useMirror;
   `+shader.fragmentShader.replace('#include <map_fragment>','').replace('#include <color_fragment>',`
@@ -121,10 +128,43 @@ standard.onBeforeCompile=shader=>{
       #ifdef USE_MAP
         vec3 cover=texture2D(map,vMapUv).rgb;
         vec2 p=worldPoint.xz;
+        if(surface< -315.){
+          float code=floor(-surface-319.5);
+          float a=mod(code,3.),b=floor(code/3.);
+          float dx=a==1.?vMapUv.x:a==2.?1.-vMapUv.x:0.;
+          float dz=b==1.?1.-vMapUv.y:b==2.?vMapUv.y:0.;
+          float fade=code>=10.?1.:smoothstep(0.,.36,max(dx,dz));
+          cover=mix(cover,vec3(0.,0.,1.),fade);
+        }
         float m=fieldNoise(p*.16)+.46*fieldNoise(p*.65+27.);
         if(detail)m+=.23*fieldNoise(p*3.7);
         vec3 meadow=mix(vec3(.074,.102,.034),vec3(.29,.31,.115),clamp(.48+m,0.,1.));
         vec3 soil=mix(meadow,vec3(.093,.072,.041),clamp(cover.b*(.56-.7*m),0.,1.));
+        if(abs(surface+312.)<.5){
+          float broad=volumeNoise(worldPoint*.062);
+          vec3 stone=worldPoint+vec3(broad*3.,broad,-2.*broad);
+          float seam=volumeNoise(stone*.24);
+          float grit=detail?volumeNoise(stone*1.32):0.;
+          float face=smoothstep(.04,.29,steepness+.10*seam+.08*broad);
+          m=mix(m,seam+.4*grit,face);
+          vec3 rock=mix(vec3(.065,.062,.055),vec3(.36,.32,.265),clamp(.44+.52*broad+.42*seam+.28*grit,0.,1.));
+          float level=(worldPoint.y-climate.y)*climate.z;
+          if(climate.x==2.){
+            soil=mix(vec3(.31,.155,.065),vec3(.66,.43,.21),clamp(.55+.48*m,0.,1.));
+            rock*=vec3(1.67,.77,.42);
+          }else if(climate.x==5.){
+            soil=vec3(.064,.054,.047)*(1.+.5*m);
+            rock*=vec3(.42,.4,.39);
+          }else if(climate.x==3.||climate.x==4.){
+            soil*=vec3(.67,.83,.76);rock*=vec3(.76,.86,1.);
+          }
+          soil=mix(soil,rock,face);
+          if(climate.x==3.||climate.x==4.){
+            float line=climate.w+(climate.x==3.?.12:0.);
+            float snow=smoothstep(line-.09,line+.04,level+.14*broad+.065*seam-.32*steepness);
+            soil=mix(soil,vec3(.74,.81,.89)*(1.+.11*grit),snow*(1.-smoothstep(.34,.76,steepness)));
+          }
+        }
         vec3 block=mix(vec3(.21,.197,.164),soil,cover.b);
         vec3 street=mix(vec3(.33,.314,.277),vec3(.075,.079,.077),smoothstep(.39,1.,cover.r));
         vec3 groundTone=mix(mix(block,street,smoothstep(.0,.36,cover.r)),vec3(.34,.244,.136),cover.g*(1.-cover.r));
@@ -307,11 +347,19 @@ function buildMesh(batch,material,source=objects){
 
   let geometry=geometries[batch.shape];
   if(batch.heights){
-    geometry=new THREE.PlaneGeometry(1,1,32,32);
+    const side=Math.sqrt(batch.heights.length);
+    geometry=new THREE.PlaneGeometry(1,1,side-1,side-1);
     geometry.rotateX(-Math.PI/2);
     const positions=geometry.attributes.position;
     batch.heights.forEach((y,i)=>positions.setY(i,y));
     geometry.computeVertexNormals();
+    // Shared normal for the two reflected gradients on either side of a seam.
+    const normals=geometry.attributes.normal;
+    for(let k=0;k<positions.count;k++){
+      if(k%side===0||k%side===side-1)normals.setX(k,0);
+      if(k<side||k>=positions.count-side)normals.setZ(k,0);
+    }
+    geometry.normalizeNormals();
   }
   const mesh=new THREE.InstancedMesh(geometry,material,batch.instances.length);
   const finish=material===standard?new Float32Array(mesh.count):null;
@@ -342,7 +390,8 @@ function buildMesh(batch,material,source=objects){
     mesh.setMatrixAt(i,matrices.matrix);mesh.setColorAt(i,color.set(o.color));
     if(finish){
       const type=source[o.id]?.prefab;
-      if(batch.heights && (source[o.id]?.roads||source[o.id]?.woodland))finish[i]=-310;
+      if(batch.heights && source[o.id]?.mountain)finish[i]=-312;
+      else if(batch.heights && (source[o.id]?.roads||source[o.id]?.woodland))finish[i]=-310;
       else if(batch.heights && source[o.id]?.streets)finish[i]=source[o.id].routes?.length?-210:(source[o.id].village?-100:-10)-source[o.id].streets;
       else if(type==='water-plane' && !o.r[0] && !o.r[2]){
         finish[i]=-1;waterY=o.p[1]+o.s[1]/2;
@@ -368,7 +417,10 @@ function refreshVillage(mesh,land,source=objects){
     const surface=document.createElement('canvas');
     surface.width=surface.height=land.roads?Math.min(1536,Math.max(512,Math.ceil(land.scale*1000))):Math.min(1024,Math.max(128,(land.streets||8)*80));
     mesh.material=standard.clone();
-    mesh.material.onBeforeCompile=standard.onBeforeCompile;
+    const lo=Math.min(...land.heights),hi=Math.max(...land.heights);
+    const climate=new THREE.Vector4(['auto','temperate','desert','alpine','snow','volcanic'].indexOf(land.biome||'auto'),
+      land.position[1]+lo*land.scale,1/Math.max(.01,(hi-lo)*land.scale),land.snow_line??.54);
+    mesh.material.onBeforeCompile=shader=>{standard.onBeforeCompile(shader);shader.uniforms.climate={value:climate};};
     mesh.material.map=new THREE.CanvasTexture(surface);
   }
   const map=mesh.material.map,ctx=map.image.getContext('2d',{willReadFrequently:true});
@@ -382,15 +434,59 @@ function refreshVillage(mesh,land,source=objects){
     wash.addColorStop(0,'#0000ff');wash.addColorStop(1,'#000000');
     ctx.fillStyle=land.woodland===1?'#0000ff':land.woodland?wash:'black';
     ctx.fillRect(0,0,n,n);
+    if(land.streets&&land.roads?.length){
+      const prefix=land.id.slice(0,-6);
+      for(let row=0;row<land.streets;row++)for(let col=0;col<land.streets;col++){
+        if(row%3===1||col/land.streets<(land.woodland||0))continue;
+        const lot=source[prefix+col+'-'+row];
+        const open=!lot||lot.prefab==='small-tree';
+        const green=land.greenery??.35;
+        ctx.fillStyle=open?'#0000dc':'rgb(0,0,'+Math.round(20+140*green)+')';
+        ctx.fillRect((col+.015)*cell,(row+.06)*cell,.97*cell,.88*cell);
+      }
+    }
     ctx.lineJoin='round';
     ctx.lineCap='butt';
+    // Draw the access apron beneath all sidewalks and asphalt.
+    for(const {kind,points,width} of land.roads||[]){
+      if(kind!=='trail')continue;
+      ctx.save();ctx.lineCap='round';ctx.strokeStyle='#00ff00';
+      for(let i=1;i<points.length;i++){
+        ctx.beginPath();ctx.moveTo(points[i-1][0]*n,points[i-1][1]*n);
+        ctx.lineTo(points[i][0]*n,points[i][1]*n);
+        ctx.lineWidth=width*n/size*(1+.64*Math.exp(1-i));ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const mouths=(land.roads||[]).filter(r=>r.kind==='trail').map(r=>r.points[0]);
+    const paved=(land.roads||[]).filter(r=>r.kind!=='trail').sort((a,b)=>a.width-b.width);
     for(const shoulder of [true,false]){
-      for(const {kind,points,width} of land.roads||[]){
-        const border=kind==='trail'?.14:kind==='alley'?.18:kind==='highway'?1.1:Math.min(2.1,cell*size/n*.15);
+      for(const {kind,points,width} of paved){
+        const border=kind==='alley'?.18:kind==='highway'?1.1:Math.min(2.1,cell*size/n*.15);
         ctx.beginPath();for(const [x,z] of points)ctx.lineTo(x*n,z*n);
         ctx.lineWidth=Math.max(1,(width+(shoulder?border*2:0))*n/size);
-        ctx.strokeStyle=kind==='trail'?'#00ff00':shoulder?'#630000':kind==='alley'?'#b40000':'#ff0000';
+        ctx.strokeStyle=shoulder?'#630000':kind==='alley'?'#b40000':'#ff0000';
         ctx.stroke();
+        const [x,z]=points[0];
+        if(mouths.some(([u,v])=>u===x&&v===z)){
+          ctx.beginPath();ctx.arc(x*n,z*n,ctx.lineWidth/2,0,2*Math.PI);
+          ctx.fillStyle=ctx.strokeStyle;ctx.fill();
+        }
+      }
+    }
+    for(const lot of land.parking||[]){
+      const u=n/size,b=lot.bay*n,w=b*lot.bays;
+      ctx.save();ctx.translate(lot.x*n,lot.z*n);ctx.scale(1,lot.dir);
+      ctx.fillStyle='#dc0000';ctx.fillRect(-w/2-.32*u,-5.45*u,w+.64*u,10.9*u);
+      ctx.fillRect(-2.35*u,5*u,4.7*u,Math.abs(lot.front-lot.z)*n-5*u);
+      ctx.fillStyle='#ffff00';
+      for(let k=0;k<=lot.bays;k++)ctx.fillRect(-w/2+k*b-.06*u,-5.14*u,.12*u,5*u);
+      ctx.fillRect(-w/2,-5.14*u,w,.12*u);ctx.restore();
+    }
+    if(land.circle){
+      const [x,z,r]=land.circle;
+      for(const [factor,color] of [[1,'#ff0000'],[.52,'#ffff00'],[.49,'#660000'],[.39,'#0000ff']]){
+        ctx.fillStyle=color;ctx.beginPath();ctx.arc(x*n,z*n,r*n*factor,0,Math.PI*2);ctx.fill();
       }
     }
     for(const road of land.roads||[])paintStreet(ctx,road,n,size);
@@ -470,6 +566,108 @@ function diff(w){
   for(const [key,b] of Object.entries(w.diff.batches))applyBatch(key,b);
   refresh(w);
 }
+// Reflected height fields join at exactly the same edge samples. Background
+// instances are render-only, never part of selection, persistence or MCP edits.
+const surroundings=new THREE.Group();
+scene.add(surroundings);
+function clearContext(group){
+  if(group.userData.surface){group.userData.surface.map.dispose();group.userData.surface.dispose();delete group.userData.surface;}
+  for(const m of group.children){if(m.userData.ownGeometry)m.geometry.dispose();m.dispose();}
+  group.clear();
+}
+function extendWorld(group,items,source){
+  clearContext(group);
+  const all=Array.from(items),grounds=all.filter(m=>m.userData.terrain);
+  if(grounds.length!==1)return;
+  const ground=grounds[0],land=source[ground.userData.ids[0]];
+  if(!land||!(land.roads||land.woodland||land.village)||land.yaw||!land.id.endsWith('-ground'))return;
+  const prefix=land.id.slice(0,-6),span=100*land.scale,[x,,z]=land.position;
+  const matrix=new THREE.Matrix4(),offset=new THREE.Matrix4(),color=new THREE.Color();
+  let outer=ground.material;
+  if(land.circle){
+    const temp={material:standard};
+    refreshVillage(temp,{...land,circle:null},source);
+    outer=group.userData.surface=temp.material;
+  }
+  // One terrain draw per reflection parity, sharing the live map and geometry.
+  for(const sx of [-1,1])for(const sz of [-1,1]){
+    const tiles=[];
+    for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
+      if(!(i||j)||(i%2?-1:1)!==sx||(j%2?-1:1)!==sz)continue;
+      tiles.push([i,j]);
+    }
+    const terrain=new THREE.InstancedMesh(ground.geometry.clone(),outer,tiles.length);
+    const values=new Float32Array(tiles.length).fill(ground.geometry.attributes.finish.getX(0));
+    if(!land.mountain&&(land.roads||land.woodland))tiles.forEach(([i,j],k)=>{
+      const ring=Math.max(Math.abs(i),Math.abs(j));
+      if(ring===2)values[k]=-320-(i===2?1:i===-2?2:0)-(j===2?3:j===-2?6:0);
+      if(ring>2)values[k]=-330;
+    });
+    terrain.geometry.setAttribute('finish',new THREE.InstancedBufferAttribute(values,1));
+    terrain.scale.set(sx,1,sz);
+    ground.getColorAt(0,color);
+    tiles.forEach(([i,j],k)=>{
+      ground.getMatrixAt(0,matrix);
+      matrix.premultiply(offset.makeTranslation(sx*(x+i*span)-x,0,sz*(z+j*span)-z));
+      terrain.setMatrixAt(k,matrix);terrain.setColorAt(k,color);
+    });
+    terrain.userData.ownGeometry=true;terrain.receiveShadow=true;
+    group.add(terrain);
+  }
+  for(const m of all){
+    const k=m.userData.ids.indexOf(prefix+'water');
+    if(k<0)continue;
+    const geom=m.geometry.clone();
+    geom.setAttribute('finish',new THREE.InstancedBufferAttribute(new Float32Array(8).fill(-1),1));
+    const water=new THREE.InstancedMesh(geom,m.material,8);
+    water.userData.ownGeometry=true;
+    let index=0;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      if(!i&&!j)continue;
+      m.getMatrixAt(k,matrix);m.getColorAt(k,color);
+      matrix.scale(new THREE.Vector3(i?3:1,1,j?3:1));
+      matrix.premultiply(offset.makeTranslation(i*span*2,0,j*span*2));
+      water.setMatrixAt(index,matrix);water.setColorAt(index++,color);
+    }
+    group.add(water);
+  }
+  // Keep whole silhouettes near the seam. Discard tiny fittings at distance.
+  const totals=new Map();
+  for(const m of all)if(m!==ground)m.userData.instances.forEach(({id,s})=>{
+    if(!['water-plane','quay-apron','quay-crane','cargo-container','harbor-tug','finger-dock'].includes(source[id]?.prefab)&&id.startsWith(prefix)&&Math.max(...s)>.55)totals.set(id,(totals.get(id)||0)+1);
+  });
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+    if(!i&&!j)continue;
+    const sx=i?-1:1,sz=j?-1:1;
+    const distance=id=>{
+      const [px,,pz]=source[id].position;
+      return Math.hypot(i*span+sx*(px-x),j*span+sz*(pz-z));
+    };
+    const keep=new Set();
+    let budget=2200;
+    for(const id of [...totals.keys()].sort((a,b)=>distance(a)-distance(b))){
+      if(distance(id)>span*1.38||totals.get(id)>budget)continue;
+      budget-=totals.get(id);keep.add(id);
+    }
+    for(const m of all){
+      if(m===ground)continue;
+      const chosen=[];
+      m.userData.instances.forEach(({id,s},k)=>{if(keep.has(id)&&Math.max(...s)>.55)chosen.push(k);});
+      if(!chosen.length)continue;
+      const g=m.geometry.clone();
+      g.setAttribute('finish',new THREE.InstancedBufferAttribute(Float32Array.from(chosen,k=>m.geometry.attributes.finish.getX(k)),1));
+      const far=new THREE.InstancedMesh(g,m.material,chosen.length);
+      far.userData.ownGeometry=true;
+      far.scale.set(sx,1,sz);far.position.set(x*(1-sx)+i*span,0,z*(1-sz)+j*span);
+      chosen.forEach((index,k)=>{
+        m.getMatrixAt(index,matrix);m.getColorAt(index,color);
+        far.setMatrixAt(k,matrix);far.setColorAt(k,color.multiplyScalar(.88+.06*(i-j)));
+      });
+      group.add(far);
+    }
+  }
+}
+
 function refresh(w){
   const region=new THREE.Box3();
   for(const mesh of meshes.values()){
@@ -480,6 +678,7 @@ function refresh(w){
     region.expandByPoint(new THREE.Vector3(land.position[0]-r,land.position[1],land.position[2]-r));
     region.expandByPoint(new THREE.Vector3(land.position[0]+r,land.position[1],land.position[2]+r));
   }
+  extendWorld(surroundings,meshes.values(),objects);
   const extent=region.isEmpty()?34:Math.min(240,Math.max(34,region.getSize(new THREE.Vector3()).length()*.57));
   if(region.isEmpty())key.target.position.set(0,2,13);else region.getCenter(key.target.position);
   key.position.set(-28,32,-15).multiplyScalar(extent/34).add(key.target.position);
@@ -1553,25 +1752,28 @@ function drawWorld(data,op){
   const shot=new THREE.Scene(),eye=new THREE.PerspectiveCamera(44,out.width/out.height,.1,2000);
   const origin=new THREE.Vector3(...op.origin);
   const span=data.sources[op.id+'-ground'].scale*100;
+  if(op.layout==='mountain')origin.y+=op.relief*.44;
   eye.position.set(-.46,.74,-.95).multiplyScalar(span).add(origin);
   eye.lookAt(origin);
   shot.background=new THREE.Color('#b5c8cf');
-  shot.fog=new THREE.FogExp2('#b5c8cf',.22/span);
+  shot.fog=new THREE.FogExp2('#b5c8cf',.43/span);
   const sun=new THREE.DirectionalLight('#ffdaa3',3.65);
   sun.position.set(-28,32,-15);
   shot.add(sun,new THREE.HemisphereLight('#c2dfff','#8d8090',1.38));
   const oldRatio=renderer.getPixelRatio(),previous=renderer.getSize(new THREE.Vector2());
-  const copies=[];
+  const copies=[],context=new THREE.Group();shot.add(context);
   try{
     for(const batch of Object.values(data.batches)){
       const m=buildMesh(batch,standard,data.sources);
       copies.push(m);shot.add(m);
       if(batch.heights)refreshVillage(m,data.sources[m.userData.ids[0]],data.sources);
     }
+    extendWorld(context,copies,data.sources);
     renderer.setPixelRatio(1);renderer.setSize(out.width,out.height,false);
     renderer.render(shot,eye);
     ctx.drawImage(renderer.domElement,0,0);
   }finally{
+    clearContext(context);
     for(const m of copies){
       if(m.material!==standard){m.material.map.dispose();m.material.dispose();}
       m.geometry.dispose();m.dispose();
@@ -1581,6 +1783,7 @@ function drawWorld(data,op){
   }
 }
 function queueWorld(){
+  $('gen-frequency').textContent=$('gen-circle').value+'%';
   const ticket=++worldTicket;
   clearTimeout(worldTimer);worldDraft=null;
   $('gen-apply').disabled=true;
@@ -1589,11 +1792,18 @@ function queueWorld(){
   worldTimer=setTimeout(async()=>{
     try{
       const seed=$('gen-seed').valueAsNumber,relief=$('gen-relief').valueAsNumber;
-      if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isFinite(relief)||relief<0||relief>40)throw Error('Check the seed and relief.');
+      if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isFinite(relief)||relief<0||relief>250)throw Error('Check the seed and relief.');
       const layout=$('gen-layout').value;
       const type=layout==='wildcard'?['forest','fringe','village','city','megacity'][seed%5]:layout;
       const id=unique('region'),cells=+$('gen-cells').value;
       const urban=['city','fringe','megacity'].includes(type);
+      const mountains=type==='mountain';
+      const climate=mountains||['river','coast','port'].includes(type);
+      $('bio-settings').hidden=!climate;
+      $('snow-settings').hidden=!climate||!['alpine','snow'].includes($('gen-bio').value);
+      $('green-settings').hidden=!urban&&type!=='village';
+      $('river-settings').hidden=type!=='river';
+      for(const el of document.querySelectorAll('[data-rock]'))el.hidden=!mountains;
       const road_style=$('gen-style').value;
       const spacing=+$('gen-spacing').value;
       const span=cells*spacing;
@@ -1604,7 +1814,11 @@ function queueWorld(){
         const b=boundsOf(obj.id);if(b)left=Math.max(left,b.max.x+4);
       }
       const op={op:'generate',layout,id,seed,color_seed:$('gen-paint').value===''?undefined:+$('gen-paint').value,cells,spacing,relief,detailed:$('gen-detail').checked,
-        ...(urban?{road_style,curvature:+$('gen-bend').value/100,main_width:+$('gen-width').value||undefined}:{}),density:+$('gen-density').value/100,origin:[left+span/2,0,0]};
+        ...(climate?{biome:$('gen-bio').value,snow_line:+$('gen-snow').value/100}:{}),
+        ...(urban||type==='village'?{greenery:+$('gen-green').value/100}:{}),
+        ...(type==='river'?{river_width:+$('gen-river').value||undefined}:{}),
+        ...(mountains?{profile:$('gen-profile').value,steepness:+$('gen-steep').value/100,roughness:+$('gen-rough').value/100,rockiness:+$('gen-rock').value/100,azimuth:$('gen-angle').valueAsNumber}:{}),
+        ...(urban?{road_style,parking:$('gen-parking').value,roundabout_chance:+$('gen-circle').value/100,curvature:+$('gen-bend').value/100,main_width:+$('gen-width').value||undefined}:{}),density:+$('gen-density').value/100,origin:[left+span/2,0,0]};
       const edit={base_revision:revision,ops:[op]};
       const data=await api('/api/draft',edit);
       if(ticket!==worldTicket)return;
@@ -1617,6 +1831,15 @@ function queueWorld(){
   },100);
 }
 for(const field of document.querySelectorAll('.gen-controls input,.gen-controls select'))field.oninput=queueWorld;
+$('gen-layout').addEventListener('change',()=>{
+  const relief=$('gen-relief');
+  if($('gen-layout').value==='mountain'){
+    relief.dataset.previous=relief.value;relief.value=55;
+  }else if(relief.dataset.previous){
+    relief.value=relief.dataset.previous;delete relief.dataset.previous;
+  }
+  queueWorld();
+});
 for(const [key,delta] of [['prev',-1],['next',1]]){
   $('gen-'+key).onclick=()=>{
     $('gen-seed').value=($('gen-seed').valueAsNumber+delta)>>>0;queueWorld();

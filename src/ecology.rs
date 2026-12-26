@@ -304,6 +304,73 @@ pub fn forest(
     Ok(())
 }
 
+struct Sidewalk<'a> {
+    street: &'a Street,
+    distance: Vec<f32>,
+}
+
+impl<'a> Sidewalk<'a> {
+    fn new(street: &'a Street, width: f32) -> Self {
+        let mut distance = vec![0.];
+        for points in street.points.windows(2) {
+            let [a, b] = points else { unreachable!() };
+            distance.push(distance.last().unwrap() + width * (a[0] - b[0]).hypot(a[1] - b[1]));
+        }
+        Self { street, distance }
+    }
+
+    fn length(&self) -> f32 {
+        self.distance.last().copied().unwrap_or_default()
+    }
+
+    fn station(&self, at: f32, width: f32) -> Option<([f32; 2], [f32; 2])> {
+        let i = self.distance.partition_point(|d| *d <= at).checked_sub(1)?;
+        let segment = self.street.points.get(i..=i + 1)?;
+        let a = segment[0];
+        let b = segment[1];
+        let segment_length = self.distance[i + 1] - self.distance[i];
+        let t = (at - self.distance[i]) / segment_length;
+        let normal = [
+            (b[1] - a[1]) * width / segment_length,
+            (a[0] - b[0]) * width / segment_length,
+        ];
+        Some((
+            std::array::from_fn(|k| (a[k] + (b[k] - a[k]) * t) * width),
+            normal,
+        ))
+    }
+}
+
+fn planar_distance([x, z]: [f32; 2], [a, b]: [[f32; 2]; 2], width: f32) -> f32 {
+    let [u, v] = [(b[0] - a[0]) * width, (b[1] - a[1]) * width];
+    let [dx, dz] = [x - a[0] * width, z - a[1] * width];
+    let t = ((dx * u + dz * v) / (u * u + v * v).max(1e-8)).clamp(0., 1.);
+    (dx - u * t).hypot(dz - v * t)
+}
+
+// Only the parts within pedestrian height consume sidewalk space. The light head
+// can overhang the carriageway; the whole lamp still participates in collision tests.
+fn foot_space(id: &str, guard: bool) -> Result<[f32; 3]> {
+    let mut limits = [f32::INFINITY, f32::NEG_INFINITY, 0_f32];
+    for p in &prefab(id)?.parts {
+        let corners: [V; 8] = std::array::from_fn(|bits| {
+            let c = std::array::from_fn(|i| p.s[i] * if bits & (1 << i) == 0 { -0.5 } else { 0.5 });
+            let c = rotate_part(c, p.r);
+            std::array::from_fn(|i| c[i] + p.p[i])
+        });
+        if corners.iter().all(|corner| corner[1] > 2.) {
+            continue;
+        }
+        for [x, _, z] in corners {
+            let (outward, along) = if guard { (x, z) } else { (z, x) };
+            limits[0] = limits[0].min(outward);
+            limits[1] = limits[1].max(outward);
+            limits[2] = limits[2].max(along.abs());
+        }
+    }
+    Ok(limits)
+}
+
 pub fn furnish(
     objects: &mut Objects,
     r: &Recipe,
@@ -312,68 +379,126 @@ pub fn furnish(
     w: f32,
 ) -> Result<()> {
     let pitch = w / r.cells as f32;
+    let sidewalk_width = (pitch * 0.15).min(2.1);
+    let detailed = r.detailed != Some(false);
+    let mut occupied = objects.values().map(bounds).collect::<Result<Vec<_>>>()?;
     let mut n = 0;
-    for road in roads
-        .iter()
-        .filter(|l| l.points[0][1] == 0. && l.points.last().unwrap()[1] == 1.)
-    {
-        let side_width = (pitch - road.width) * 0.5;
-        for j in 0..r.cells {
-            if j % 3 == 1 && road.kind != Kind::Highway {
+    // First reserve lamps and roadside safety furniture; infill can use the gaps.
+    for pass in 0..if detailed { 2 } else { 1 } {
+        for (index, street) in roads.iter().enumerate() {
+            use Kind::*;
+            let highway = street.kind == Highway;
+            if matches!(street.kind, Alley | Trail) || highway && pass == 1 {
                 continue;
             }
-            for sign in [-1., 1.] {
-                let z = (j as f32 + 0.5) * pitch;
-                let x = roads::axis(road, z / w) * w;
-                let profile = if road.kind == Kind::Highway {
-                    if j % 2 == 0 {
-                        "guardrail-section"
+            let walk = Sidewalk::new(street, w);
+            let length = walk.length();
+            let width = if highway { 1.1 } else { sidewalk_width };
+            let interval = match (pass, street.kind) {
+                (0, Highway) => 26.,
+                (0, Residential) => 31.,
+                (0, _) => 24.,
+                (_, Residential) => 34.,
+                _ => 28.,
+            } / (0.53 + 0.47 * r.density)
+                * if detailed { 1. } else { 1.32 };
+            let slots = ((length / interval).round() as usize).max(1);
+            let gap = length / slots as f32;
+            // Stagger opposite pavement edges and retain usable stations on short streets.
+            for side in [1., -1.] {
+                for slot in 0..slots {
+                    let phase = if side > 0. { 0.39 } else { 0.64 };
+                    let station = (slot as f32 + if pass == 0 { phase } else { 1. - phase }) * gap;
+                    let pick = hash(r.seed ^ 3101, index * 2 + usize::from(side < 0.), slot);
+                    let kind = match (pass, street.kind) {
+                        (0, Highway) if slot % 2 == 0 => "guardrail-section",
+                        (0, Highway) => "roadside-bollard",
+                        (0, Residential) => "street-lamp",
+                        (0, _) => "avenue-light",
+                        (_, Residential) => "verge-grass",
+                        _ if pick < 0.16 && street.kind != HighStreet => "transit-shelter",
+                        _ if pick < 0.39 => "planter-bench",
+                        _ if pick < 0.61 => "rain-garden",
+                        _ => "column-poplar",
+                    };
+                    let guard = kind == "guardrail-section";
+                    let [inner, outer, along] = foot_space(kind, guard)?;
+                    let margin = if pass == 0 { 0.19 } else { 0.56 };
+                    let fit = (width - 2. * margin) / (outer - inner).max(0.01);
+                    let desired = match kind {
+                        "street-lamp" => 0.9,
+                        "avenue-light" => 0.97,
+                        "column-poplar" => 0.68 + pick * 0.24,
+                        "guardrail-section" | "roadside-bollard" => 1.,
+                        _ => 0.87,
+                    };
+                    let scale = fit.min(desired);
+                    if scale < 0.63 {
+                        continue;
+                    }
+                    let shoulder = if highway || pass == 0 {
+                        margin - inner * scale
                     } else {
-                        "roadside-bollard"
+                        width - margin - outer * scale
+                    };
+                    let clearance = along * scale;
+                    let move_step = 2.0_f32.min(gap * 0.09);
+                    for delta in [0., -move_step, move_step, -move_step * 1.9, move_step * 1.9] {
+                        let at = station + delta;
+                        let end_clearance = clearance + 1.5;
+                        if at <= end_clearance || at >= length - end_clearance {
+                            continue;
+                        }
+                        let Some((center, normal)) = walk.station(at, w) else {
+                            continue;
+                        };
+                        let [nx, nz] = normal.map(|v| v * side);
+                        let offset = street.width * 0.5 + shoulder;
+                        let p = [center[0] + nx * offset, center[1] + nz * offset];
+                        let setback = clearance + 0.46 * (outer - inner) * scale;
+                        if p.iter().any(|&v| v < setback || v > w - setback)
+                            || roads.iter().enumerate().any(|(i, other)| {
+                                i != index
+                                    && other.points.windows(2).any(|seg| {
+                                        let buffer = match other.kind {
+                                            Alley | Trail => 1.05,
+                                            Highway => 2.6,
+                                            _ => 3.1,
+                                        };
+                                        planar_distance(p, [seg[0], seg[1]], w)
+                                            < other.width * 0.5 + setback + buffer
+                                    })
+                            })
+                        {
+                            continue;
+                        }
+                        let y = sample(map, 33, p[0] / w, p[1] / w);
+                        let mut o = Object::new(
+                            &format!("{}-st{n}", r.id),
+                            kind,
+                            [
+                                r.origin[0] + p[0] - w * 0.5,
+                                r.origin[1] + y,
+                                r.origin[2] + p[1] - w * 0.5,
+                            ],
+                        );
+                        o.scale = scale;
+                        o.yaw = nx.atan2(nz).to_degrees() - if guard { 90. } else { 0. };
+                        let extents = bounds(&o)?;
+                        if occupied.iter().any(|&(lo, hi)| {
+                            (0..3).all(|axis| {
+                                extents.0[axis] < hi[axis] + 0.19
+                                    && extents.1[axis] > lo[axis] - 0.19
+                            })
+                        }) {
+                            continue;
+                        }
+                        insert(objects, o)?;
+                        occupied.push(extents);
+                        n += 1;
+                        break;
                     }
-                } else if road.kind == Kind::Residential {
-                    "verge-grass"
-                } else if j % 6 == 5 && sign < 0. {
-                    "rain-garden"
-                } else {
-                    match (j % 6, sign > 0.) {
-                        (0, false) => "transit-shelter",
-                        (2, true) => "crossing-signal",
-                        (3, false) => "planter-bench",
-                        (_, true) => "column-poplar",
-                        _ => "avenue-light",
-                    }
-                };
-                let tangent =
-                    ((roads::axis(road, z / w + 0.001) - roads::axis(road, z / w - 0.001)) / 0.002)
-                        .atan()
-                        .to_degrees();
-                let yaw = if profile == "guardrail-section" || profile == "rain-garden" {
-                    if sign > 0. { 0. } else { 180. }
-                } else if sign > 0. {
-                    90.
-                } else {
-                    -90.
-                };
-                let px = x + sign * (road.width * 0.5 + side_width * 0.52);
-                let py = sample(map, 33, px / w, z / w);
-                let mut o = Object::new(
-                    &format!("{}-st{n}", r.id),
-                    profile,
-                    [
-                        r.origin[0] + px - w / 2.,
-                        r.origin[1] + py,
-                        r.origin[2] + z - w / 2.,
-                    ],
-                );
-                o.yaw = yaw + tangent;
-                o.scale = if profile == "column-poplar" {
-                    0.63 + hash(r.seed, j, n) * 0.3
-                } else {
-                    (side_width / 1.36).clamp(0.68, 1.)
-                };
-                insert(objects, o)?;
-                n += 1;
+                }
             }
         }
     }

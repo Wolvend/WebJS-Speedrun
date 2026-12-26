@@ -73,7 +73,14 @@ pub fn selected(base: &'static Prefab, index: u8, id: &str) -> Result<&'static P
             ) {
                 continue;
             }
-            if building {
+            if base.id == "cargo-container"
+                && matches!(original, "#914b3d" | "#a35745" | "#a15745" | "#a15040")
+            {
+                p.color = [
+                    "#8f4736", "#305968", "#667067", "#a68b4a", "#394c61", "#aaaa9a",
+                ][index as usize % 6]
+                    .into();
+            } else if building {
                 if matches!(original, "#9a5746" | "#485b60" | "#536367" | "#6e5148") {
                     p.color = roof.into();
                 } else if matches!(

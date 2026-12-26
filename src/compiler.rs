@@ -47,7 +47,7 @@ fn build(groups: &[(Chunk, Vec<&Object>)]) -> Result<Batches> {
                     s: p.s.map(|q| q * o.scale),
                     r: p.r,
                     yaw: o.yaw,
-                    color: o.color.as_ref().unwrap_or(&p.color).clone(),
+                    color: biome::color(o,p),
                 });
             }
         }

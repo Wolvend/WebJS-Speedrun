@@ -9,13 +9,17 @@ pub enum Layout {
     Forest,
     Fringe,
     Wildcard,
+    Mountain,
+    River,
+    Coast,
+    Port,
     Scatter,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
     pub(super) id: String,
-    layout: Layout,
+    pub(super) layout: Layout,
     pub(super) origin: V,
     pub(super) seed: u32,
     pub(super) cells: usize,
@@ -29,6 +33,19 @@ pub struct Recipe {
     heightmap: Vec<f32>,
     spacing: Option<f32>,
     color_seed: Option<u32>,
+    parking: Option<parking::Mode>,
+    roundabouts: Option<junction::Mode>,
+    roundabout_chance: Option<f32>,
+    #[serde(default)]
+    pub(super) biome: biome::Biome,
+    pub(super) greenery: Option<f32>,
+    snow_line: Option<f32>,
+    profile: Option<String>,
+    river_width: Option<f32>,
+    roughness: Option<f32>,
+    steepness: Option<f32>,
+    rockiness: Option<f32>,
+    azimuth: Option<f32>,
     curvature: Option<f32>,
     main_width: Option<f32>,
     road_style: Option<ecology::Style>,
@@ -67,6 +84,7 @@ pub(super) fn sample(data: &[f32], n: usize, x: f32, z: f32) -> f32 {
 pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
     let mut region = Objects::new();
     let seed = r.seed;
+    let biome = r.biome;
     let paint = r.color_seed.unwrap_or(seed);
     generate_region(&mut region, r)?;
     for (i, o) in region.values_mut().enumerate() {
@@ -74,6 +92,24 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
             return Err(format!("Duplicate id '{}'", o.id));
         }
         if o.heights.is_empty() {
+            if matches!(
+                o.prefab.as_str(),
+                "water-plane" | "finger-dock" | "quay-apron" | "quay-crane" | "harbor-tug"
+            ) {
+                continue;
+            }
+            if matches!(
+                o.prefab.as_str(),
+                "granite-buttress"
+                    | "sandstone-scarp"
+                    | "granite-tor"
+                    | "shale-ledge"
+                    | "split-boulder"
+                    | "scree-fan"
+                    | "basalt-columns"
+            ) {
+                o.biome = biome;
+            }
             let hue = (hash(paint, i, 876) * 12.) as u8;
             let flip = if hash(seed, i, 654) < 0.5
                 && !matches!(
@@ -107,8 +143,14 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
         return Err("Fringe needs at least five cells and its mixed palette".into());
     }
     let natural = matches!(r.layout, Forest) && r.palette.is_empty();
-    let rural = matches!(r.layout, Forest | Scatter);
-    let spacing = r.spacing.unwrap_or(if rural { 6. } else { 16. });
+    let rural = matches!(r.layout, Forest | Scatter | Mountain | River | Coast | Port);
+    let spacing = r
+        .spacing
+        .unwrap_or(if matches!(r.layout, Forest | Scatter) {
+            6.
+        } else {
+            16.
+        });
     let width = spacing * r.cells as f32;
     let n = r.heightmap.len().isqrt();
     if !valid_id(&r.id)
@@ -117,6 +159,9 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
         || !range(r.density, 0.01, 1.)
         || !range(r.relief, 0., 250.)
         || !range(spacing, 1., 100.)
+        || r.greenery.is_some_and(|v| !range(v, 0., 1.))
+        || r.snow_line.is_some_and(|v| !range(v, 0., 1.))
+        || r.roundabout_chance.is_some_and(|v| !range(v, 0., 1.))
         || r.curvature.is_some_and(|v| !range(v, 0., 1.))
         || r.main_width.is_some_and(|v| !range(v, 3., 24.))
         || r.palette.len() > 32
@@ -142,6 +187,7 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
             "courtyard-house",
         ],
         Megacity => &["arcology", "twin-tower", "arcology", "lantern-flats"],
+        Mountain | River | Coast | Port => &[],
         Forest => &["small-tree", "citrus-tree", "shrub", "small-tree"],
         Scatter => &["reed-cluster", "shrub", "small-tree"],
     };
@@ -155,6 +201,9 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
     }
     let mut terrain = Object::new(&format!("{}-ground", r.id), "terrain-patch", r.origin);
     terrain.scale = width / 100.;
+    terrain.biome = r.biome;
+    terrain.snow_line = r.snow_line;
+    terrain.greenery = r.greenery;
     if !rural {
         terrain.color = Some(
             if matches!(r.layout, Village) {
@@ -164,6 +213,79 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
             }
             .into(),
         );
+    }
+    if matches!(r.layout, River | Coast | Port) {
+        let kind = match r.layout {
+            River => "river",
+            Port => "port",
+            _ => "coast",
+        };
+        let rough = r.roughness.unwrap_or(0.55);
+        let channel = r.river_width.unwrap_or(width * 0.16);
+        if !range(width, if kind == "port" { 54. } else { 12. }, 400.)
+            || !range(channel, 1., width * 0.64)
+            || !range(rough, 0., 1.)
+            || !r.palette.is_empty()
+            || n > 0
+        {
+            return Err(
+                "Water regions need 12–400 m (port 54+), channel ≤64% of span and built-in terrain"
+                    .into(),
+            );
+        }
+        let map = hydrology::field(r.seed, kind, width, r.relief, rough, channel);
+        terrain.mountain = true;
+        terrain.woodland = Some(1.);
+        terrain.heights = map.iter().map(|h| h / terrain.scale).collect();
+        shore::populate(objects, &r, width, kind == "port")?;
+        alpine::populate(objects, &r, &map, width, 0.33)?;
+        insert(objects, terrain)?;
+        return validate_objects(objects).map(|_| ());
+    }
+    if matches!(r.layout, Mountain) {
+        let profile = r.profile.as_deref().unwrap_or("alpine");
+        let rough = r.roughness.unwrap_or(0.58);
+        let rocks = r.rockiness.unwrap_or(0.65);
+        let angle = r.azimuth.unwrap_or(35.);
+        if !matches!(
+            profile,
+            "alpine" | "ridge" | "canyon" | "mesa" | "glacial" | "caldera" | "spires" | "gorge"
+        ) || !range(rough, 0., 1.)
+            || r.steepness.is_some_and(|v| !range(v, 0., 1.))
+            || !range(rocks, 0., 1.)
+            || !range(angle, 0., 360.)
+            || !r.palette.is_empty()
+        {
+            return Err("Choose a supported mountain profile with roughness and rockiness in 0..1, azimuth 0..360 and no custom palette".into());
+        }
+        let mut map = massif::mountain(
+            r.seed,
+            profile,
+            r.relief,
+            rough,
+            angle,
+            r.steepness.unwrap_or(0.64),
+        );
+        if !r.detailed.unwrap_or(true) {
+            map = massif::coarse(&map);
+        }
+        let side = map.len().isqrt();
+        if n > 0 {
+            for (k, h) in map.iter_mut().enumerate() {
+                *h += sample(
+                    &r.heightmap,
+                    n,
+                    (k % side) as f32 / (side - 1) as f32,
+                    (k / side) as f32 / (side - 1) as f32,
+                );
+            }
+        }
+        terrain.mountain = true;
+        terrain.woodland = Some(1.);
+        terrain.heights = map.iter().map(|h| h / terrain.scale).collect();
+        alpine::populate(objects, &r, &map, width, rocks)?;
+        insert(objects, terrain)?;
+        return validate_objects(objects).map(|_| ());
     }
     let phase = hash(r.seed, 0, 0) * 6.28;
     let mut map = Vec::with_capacity(1089);
@@ -209,6 +331,21 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
     let curve = r.curvature.unwrap_or(0.52);
     if urban {
         terrain.roads = roads::plan(r.cells, edge, r.seed, spacing, r.main_width, style, curve);
+        terrain.circle = junction::plan(
+            &mut terrain.roads,
+            width,
+            spacing,
+            r.seed,
+            r.roundabout_chance
+                .map(|v| {
+                    if hash(r.seed, 233, 19) < v {
+                        junction::Mode::One
+                    } else {
+                        junction::Mode::Off
+                    }
+                })
+                .unwrap_or(r.roundabouts.unwrap_or_default()),
+        );
         roads::grade(&mut map, &terrain.roads, width);
     }
     if natural || fringe {
@@ -264,20 +401,78 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
             }
             let coverage = match r.layout {
                 Village => (1.27 - radius * 1.7).clamp(0.14, 1.),
+                City | Fringe | Megacity if r.palette.is_empty() => {
+                    // Reserve high-access corners first. Release peripheral parcels
+                    // in groups at low density rather than uniform salt and pepper.
+                    let access = if (i - edge).abs_diff(2) == 1 {
+                        1.42
+                    } else {
+                        0.53 + 0.65 * hash(r.seed ^ 388, i / 2, j / 3)
+                    };
+                    1. + (access - 1.) * (1. - r.density)
+                }
                 Forest => 0.46 + 0.54 * hash(r.seed, i / 4, j / 4),
                 _ => 1.,
             };
+            if urban
+                && !road
+                && r.palette.is_empty()
+                && r.cells <= 12
+                && spacing >= 13.
+                && (i - edge).abs_diff(2) > 1
+                && (i != edge || j > 3)
+                && (j % 3 != 0 || j + 1 < r.cells)
+            {
+                let chance = match r.parking.unwrap_or_default() {
+                    parking::Mode::None => 0.,
+                    parking::Mode::Retail => 0.18 + 0.29 * r.density,
+                    parking::Mode::Auto if matches!(r.layout, Megacity) => 0.,
+                    parking::Mode::Auto if rand(1) > r.density => 0.42 * r.density,
+                    parking::Mode::Auto => 0.08 * r.density,
+                };
+                if rand(825) < chance
+                    && parking::add(objects, &mut terrain, &r, &mut map, i, j, spacing)?
+                {
+                    count += 1;
+                    continue;
+                }
+            }
+            let green = r.greenery.unwrap_or(if matches!(r.layout, Megacity) {
+                0.12
+            } else {
+                0.35
+            });
             let park = !rural
                 && !road
-                && rand(1) > coverage * r.density
                 && r.palette.is_empty()
-                && rand(7) < 0.72;
+                && if urban {
+                    rand(7)
+                        < green
+                            * if rand(1) > coverage * r.density {
+                                0.8 * r.density
+                            } else {
+                                0.18
+                            }
+                } else {
+                    rand(1) > coverage * r.density && rand(7) < 0.72
+                };
             if road || (!park && rand(1) > coverage * r.density) {
                 continue;
             }
-            let spread = if rural || park { 0.61 } else { 0.09 };
+            let spread = if rural {
+                0.61
+            } else if urban {
+                0.025
+            } else if park {
+                0.61
+            } else {
+                0.09
+            };
             let mut x = (i as f32 + 0.5 + spread * (rand(2) - 0.5)) / r.cells as f32;
-            let z = (j as f32 + 0.5 + spread * (rand(3) - 0.5)) / r.cells as f32;
+            let mut z = (j as f32 + 0.5 + spread * (rand(3) - 0.5)) / r.cells as f32;
+            if urban && !park && (j % 3 != 0 || j + 1 < r.cells) {
+                z += (if j % 3 == 0 { 0.095 } else { -0.095 }) / r.cells as f32;
+            }
             if urban && (i - edge).abs_diff(2) == 1 {
                 x += roads::bend(r.seed, z, curve) * 0.72 / r.cells as f32;
             }
@@ -301,6 +496,29 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
                 }
             } else if urban && r.palette.is_empty() && !park && fringe && i == edge {
                 "village-cottage"
+            } else if urban && !park && r.palette.is_empty() && !fringe && i > edge + 3 {
+                let block = hash(r.seed ^ 912, i / 3, j / 3);
+                if matches!(r.layout, Megacity) {
+                    if block < 0.34 {
+                        "lantern-flats"
+                    } else if rand(8) < 0.45 {
+                        "twin-tower"
+                    } else {
+                        "arcology"
+                    }
+                } else if block < 0.35 {
+                    if rand(8) < 0.7 {
+                        "row-house"
+                    } else {
+                        "courtyard-house"
+                    }
+                } else if j % 3 == 0 && rand(8) < 0.35 {
+                    "corner-shop"
+                } else if rand(8) < 0.52 {
+                    "lantern-flats"
+                } else {
+                    "apartment-stack"
+                }
             } else if park {
                 "small-tree"
             } else {
@@ -347,7 +565,7 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
                     if (i - edge).abs_diff(2) == 1 {
                         0.68 - curve * 0.14
                     } else {
-                        0.70
+                        0.84
                     }
                 } else {
                     0.89
@@ -356,7 +574,17 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
             o.scale = (if rural {
                 0.64 + rand(6) * 0.7
             } else {
-                0.89 + rand(6) * 0.17
+                if urban && !park {
+                    (0.97 + 0.36 * r.density + rand(6) * 0.18).min(
+                        if matches!(r.layout, Megacity) {
+                            1.55
+                        } else {
+                            1.34
+                        },
+                    )
+                } else {
+                    0.89 + rand(6) * 0.17
+                }
             })
             .min(fit);
             if o.scale < 0.02 {
@@ -373,6 +601,39 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
                 for row in v.saturating_sub(pad)..=(v + pad).min(32) {
                     for col in u.saturating_sub(pad)..=(u + pad).min(32) {
                         map[row * 33 + col] = y;
+                    }
+                }
+            }
+            if urban
+                && park
+                && r.detailed.unwrap_or(true)
+                && spacing >= 12.
+                && (i - edge).abs_diff(2) > 1
+            {
+                for (k, (name, dx, dz)) in [
+                    ("planter-bench", -0.28, 0.22),
+                    ("wildflower-patch", 0.28, -0.22),
+                    ("shrub", 0.24, 0.22),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let u = x + dx / r.cells as f32;
+                    let v = z + dz / r.cells as f32;
+                    let mut prop = Object::new(
+                        &format!("{}-green{i}-{j}-{k}", r.id),
+                        name,
+                        [
+                            r.origin[0] + (u - 0.5) * width,
+                            r.origin[1] + sample(&map, 33, u, v),
+                            r.origin[2] + (v - 0.5) * width,
+                        ],
+                    );
+                    prop.scale = 0.86;
+                    let (l, h) = bounds(&prop)?;
+                    let (a, b) = bounds(&o)?;
+                    if h[0] < a[0] || l[0] > b[0] || h[2] < a[2] || l[2] > b[2] {
+                        insert(objects, prop)?;
                     }
                 }
             }
@@ -393,8 +654,11 @@ fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
             &terrain.roads,
         )?;
     }
-    if urban && r.detailed.unwrap_or(true) && spacing >= 9. && r.palette.is_empty() {
+    if urban && spacing >= 9. && r.palette.is_empty() {
         ecology::furnish(objects, &r, &map, &terrain.roads, width)?;
+        if r.detailed.unwrap_or(true) {
+            service::populate(objects, &r, &map, &terrain.roads, width)?;
+        }
     }
     // Use the final leveled terrain for all verge roots.
     for (k, (x, z, kind, scale)) in greenery.into_iter().enumerate() {
@@ -483,4 +747,20 @@ fn paint_keeps_geometry() {
         };
         assert_eq!(geometry(&obj), geometry(other));
     }
+}
+
+#[test]
+fn district_controls() {
+    let make = |density: f32, parking: &str| {
+        let mut a = Objects::new();
+        generate(&mut a,serde_json::from_value(json!({"id":"block","layout":"city","origin":[0,0,0],"seed":43,"cells":9,"spacing":16,"density":density,"parking":parking})).unwrap()).unwrap();
+        a
+    };
+    let sparse = make(0.25, "none");
+    let dense = make(1., "none");
+    assert!(sparse.len() < dense.len());
+    assert!(dense["block-ground"].parking.is_empty());
+    let lots = make(0.8, "retail");
+    assert!(!lots["block-ground"].parking.is_empty());
+    assert!(lots.values().any(|o| o.prefab == "compact-car"));
 }

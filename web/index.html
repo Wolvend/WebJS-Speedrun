@@ -16,11 +16,22 @@
 <div class="pane-head"><h2>World generator</h2><button id="gen-close">Cancel</button></div>
 <canvas id="gen-view" width="840" height="432"></canvas>
 <div class="gen-controls">
-<label>Landscape<select id="gen-layout"><option value="wildcard">Wildcard</option><option value="forest">Forest</option><option value="fringe">Woodland edge</option><option value="village">Village</option><option value="city">City</option><option value="megacity">Megacity</option></select></label>
+<label>Landscape<select id="gen-layout"><option value="wildcard">Wildcard</option><option value="forest">Forest</option><option value="river">River</option><option value="coast">Coast</option><option value="port">Port</option><option value="mountain">Mountains</option><option value="fringe">Woodland edge</option><option value="village">Village</option><option value="city">City</option><option value="megacity">Megacity</option></select></label>
 <label>Seed<input type="number" id="gen-seed" value="40" min="0" max="4294967295"></label>
 <label>Color seed<input type="number" id="gen-paint" min="0" max="4294967295" placeholder="Automatic"></label>
+<label><span>Roundabouts <output id="gen-frequency">0%</output></span><input type="range" data-streets id="gen-circle" aria-label="Roundabout chance per region" title="Chance of one roundabout per eligible region" min="0" max="100" value="0"></label>
+<label>Parking<select data-streets id="gen-parking"><option value="auto">Automatic</option><option value="none">None</option><option value="retail">Retail lots</option></select></label>
 <label>Density<input type="range" id="gen-density" min="20" max="100" value="90"></label>
-<label>Relief (m)<input type="number" id="gen-relief" min="0" max="40" value="9"></label>
+<label hidden id="river-settings">River width (m)<input type="number" id="gen-river" min="1" placeholder="Auto"></label>
+<label hidden id="bio-settings">Biome<select id="gen-bio"><option value="auto">Automatic</option><option value="temperate">Temperate</option><option value="desert">Desert</option><option value="alpine">Alpine</option><option value="snow">Snow</option><option value="volcanic">Volcanic</option></select></label>
+<label hidden id="snow-settings">Snow line<input type="range" id="gen-snow" min="0" max="100" value="54"></label>
+<label hidden id="green-settings">Green space<input type="range" id="gen-green" min="0" max="100" value="35"></label>
+<label data-rock hidden>Landform<select id="gen-profile"><option value="alpine">Alpine</option><option value="ridge">Ridge</option><option value="canyon">Canyon</option><option value="mesa">Mesa</option><option value="glacial">Glacial valley</option><option value="gorge">Gorge</option><option value="spires">Spires</option><option value="caldera">Caldera</option></select></label>
+<label data-rock hidden>Steepness<input type="range" id="gen-steep" min="0" max="100" value="64"></label>
+<label data-rock hidden>Roughness<input id="gen-rough" type="range" min="0" max="100" value="58"></label>
+<label data-rock hidden>Rock cover<input id="gen-rock" type="range" min="0" max="100" value="65"></label>
+<label data-rock hidden>Bearing (°)<input id="gen-angle" type="number" min="0" max="360" value="35"></label>
+<label>Relief (m)<input type="number" id="gen-relief" min="0" max="250" value="9"></label>
 </div>
 <div class="gen-controls">
 <label>Cells per side<select id="gen-cells"><option>6</option><option selected>8</option><option>9</option><option>10</option><option>12</option></select></label>

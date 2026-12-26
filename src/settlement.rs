@@ -19,6 +19,36 @@ fn clear(p: P, r: f32, sites: &[(P, f32)], roads: &[Vec<P>], w: f32) -> bool {
             })
         })
 }
+
+fn common(
+    hub: P,
+    homes: &[(P, f32)],
+    sites: &[(P, f32)],
+    roads: &[Vec<P>],
+    map: &[f32],
+    w: f32,
+    seed: u32,
+) -> Option<(P, f32, f32)> {
+    let phase = hash(seed, 82, 19) * std::f32::consts::TAU;
+    let height = |[x, z]: P| sample(map, 33, x / w, z / w);
+    for radius in [2.85, 2.20] {
+        for k in 0..64 {
+            let angle = phase + k as f32 * 2.39996;
+            let distance = 5.2 + k as f32 * 0.132;
+            let p = [hub[0] + angle.sin() * distance, hub[1] + angle.cos() * distance];
+            if clear(p, radius, sites, roads, w)
+                && homes.iter().any(|&(home, edge)| dist(p, home) < edge + 10.)
+                && [[1.3, 0.], [-1.3, 0.], [0., 1.3], [0., -1.3]]
+                    .into_iter()
+                    .all(|[x, z]| (height([p[0] + x, p[1] + z]) - height(p)).abs() < 0.52)
+            {
+                return Some((p, radius, angle.to_degrees()));
+            }
+        }
+    }
+    None
+}
+
 fn trace(start: P, angle: f32, seed: u32, w: f32, map: &[f32]) -> Vec<P> {
     let mut path = vec![start];
     let step = (w / 30.).clamp(2., 7.);
@@ -194,7 +224,8 @@ pub fn grow(
     }
     if r.palette.is_empty() {
         // Find an unoccupied spot close to the central junction before scattering trees.
-        let hub = roads[2][0];
+        let hub = roads.get(2).map_or(roads[0][roads[0].len() / 2], |road| road[0]);
+        let mut common_hub = hub;
         for k in 0..48 {
             let angle = k as f32 * 2.4;
             let radius = 6. + k as f32 * 0.16;
@@ -210,7 +241,53 @@ pub fn grow(
                     true,
                 )?;
                 sites.push((p, 2.));
+                common_hub = p;
                 break;
+            }
+        }
+        let planting = r.greenery.unwrap_or(0.35) * r.density;
+        if r.detailed.unwrap_or(true) && planting > 0. {
+            if let Some((center, radius, yaw)) =
+                common(common_hub, &sites[..count], &sites, &roads, &map, w, seed)
+            {
+                let width = radius / 2.85;
+                let (sin, cos) = yaw.to_radians().sin_cos();
+                // The seat faces the well. The walk from the well enters between the planters.
+                let fixtures = [
+                    ("bench", 0., 1.02, 1.),
+                    ("planter-bed", -1.65, -0.13, 0.74),
+                    ("planter-bed", 1.65, -0.13, 0.74),
+                    ("meadow-grass", -1.43, 1.24, 0.83),
+                    ("meadow-grass", 1.43, 1.24, 0.91),
+                    ("meadow-grass", -1.40, -1.61, 0.87),
+                    ("meadow-grass", 1.40, -1.61, 0.72),
+                ];
+                let flowers = 1 + (planting * 3.).round() as usize;
+                let mut fixtures_sites = Vec::new();
+                for (k, (kind, x, z, scale)) in fixtures.into_iter().enumerate().take(3 + flowers) {
+                    if k == 2 && planting < 0.22 {
+                        continue;
+                    }
+                    let scale = scale * width;
+                    let p = [
+                        center[0] + (cos * x + sin * z) * width,
+                        center[1] + (cos * z - sin * x) * width,
+                    ];
+                    let (lo, hi) = bounds(&Object::new("common-fixture", kind, [0.; 3]))?;
+                    let extent = lo[0].abs().max(hi[0].abs())
+                        .hypot(lo[2].abs().max(hi[2].abs())) * scale + 0.045;
+                    if dist(p, center) + extent > radius
+                        || !clear(p, extent, &fixtures_sites, &roads, w)
+                    {
+                        continue;
+                    }
+                    plant(
+                        kind, p, yaw, scale, format!("{}-common{k}", r.id), &mut map, false,
+                    )?;
+                    fixtures_sites.push((p, extent));
+                }
+                // Reserve the gathering area before the wall and tree passes.
+                sites.push((center, radius));
             }
         }
         for (k, (p, yaw)) in yards.into_iter().enumerate() {

@@ -129,7 +129,7 @@ fn render(
             let mut tiles = Vec::with_capacity(256);
             for z in 0..16 {
                 for x in 0..16 {
-                    let y = o.heights[(z * 2 + 1) * 33 + x * 2 + 1];
+                    let side=o.heights.len().isqrt();let y=o.heights[((z*2+1)*side+x*2+1)*((side-1)/32)];
                     tiles.push(Part {
                         shape: "box".into(),
                         p: [(x as f32 - 7.5) * 6.25, y, (z as f32 - 7.5) * 6.25],
@@ -159,7 +159,7 @@ fn render(
                         rgb: [0; 3],
                         owner,
                     },
-                    o.color.as_ref().unwrap_or(&part.color),
+                    biome::color(o,part),
                 )
             })
         })
