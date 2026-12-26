@@ -231,6 +231,19 @@ async function run(){
     assert.notEqual(learned.choices[0].index,0);
     await rpc('maker_history',{base_revision:learned.revision,action:'undo'});
     assert.equal((await choices()).votes,0);
+    const towers=async()=>data(await rpc('maker_inspect',{choices:{id:'study',architecture:true,seed:42}}));
+    const initial=await towers();
+    assert.equal(initial.choices.length,3);
+    const towerPick=initial.choices[0];
+    const preview=await rpc('maker_edit',{base_revision:initial.revision,dry_run:true,ops:[towerPick.op]});
+    const standalone=await rpc('maker_edit',{base_revision:initial.revision,dry_run:true,ops:[{op:'clear'},towerPick.op]});
+    assert.equal(data(standalone).instances,towerPick.parts);
+    assert.ok(data(preview).instances>=towerPick.parts);
+    await rpc('maker_edit',{base_revision:initial.revision,ops:[{op:'prefer_tower',seed:42,winner:1,loser:0}]});
+    const ranked=await towers();
+    assert.equal(ranked.votes,1);
+    assert.equal((await choices()).votes,0);
+    assert.notEqual(ranked.choices[0].index,0);
     console.log('Native virtual MCP passed: five tools; blocked shell, URL and path; shared browser revision; foreign origin rejected.');
   }finally{
     clearTimeout(timeout);

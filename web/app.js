@@ -962,7 +962,7 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
-  if(verb==='explore')return openStudies(args.join(' '));
+  if(verb==='explore')return args[0]==='towers'?openStudies('',true):openStudies(args.join(' '),false);
   if(verb==='map'||raw.includes(' between ')||raw.includes(' separated by ')){
     const id=unique('region');
     await change([{op:'compose',id,text:verb==='map'?args.join(' '):raw,seed:42,origin:[target.x,0,target.z]}]);
@@ -1612,7 +1612,8 @@ const actions={
     ['Model builder',()=>openBuilder()],
     ['Modular blocks',()=>setTool('blocks')],
     ['World generator',openGenerator],
-    ['Lake studies',()=>openStudies('')],
+    ['Tower studies',()=>openStudies('',true)],
+    ['Lake studies',()=>openStudies('',false)],
     ['Place model',()=>openSearch('Models')],
     ['Save selection as assembly',()=>$('group-save').click(),()=>!selected],
     ['Select all matching objects',selectFiltered],
@@ -2493,44 +2494,83 @@ $('motion-key').onclick=()=>run(async()=>{
   stopMotion();await perform('edit',ops,revision);await openMotion(frame);
 });
 
-let studySeed=42,studyTicket=0;
+let studySeed=42,studyTicket=0,towers=false;
+function towerCard(c,data){
+  const shot=new THREE.Scene(),eye=new THREE.PerspectiveCamera(36,1,.1,500);
+  const sun=new THREE.DirectionalLight('#ffebc9',3.2);
+  sun.position.set(-12,22,10);
+  shot.background=new THREE.Color('#a5bdcc');
+  shot.add(sun,new THREE.HemisphereLight('#eef6ff','#937666',1.8));
+  const old=renderer.getSize(new THREE.Vector2()),ratio=renderer.getPixelRatio();
+  const meshes=[],box=new THREE.Box3();
+  try{
+    for(const batch of Object.values(data.batches)){
+      const mesh=buildMesh(batch,standard,data.sources);
+      meshes.push(mesh);shot.add(mesh);box.expandByObject(mesh);
+    }
+    const center=box.getCenter(new THREE.Vector3());
+    eye.position.set(.49,.43,1).normalize().multiplyScalar(box.getSize(new THREE.Vector3()).length()*1.51).add(center);
+    eye.lookAt(center);
+    c.width=c.height=560;
+    renderer.setPixelRatio(1);renderer.setSize(c.width,c.height,false);renderer.render(shot,eye);
+    c.getContext('2d').drawImage(renderer.domElement,0,0);
+  }finally{
+    for(const mesh of meshes){mesh.geometry.dispose();mesh.dispose()}
+    renderer.setPixelRatio(ratio);renderer.setSize(old.x,old.y,false);invalidate();
+  }
+}
 $('exit-study').onclick=()=>$('explore').close();
 $('study-roll').onclick=()=>{studySeed=(studySeed+1)>>>0;openStudies()};
 $('study-text').onkeydown=e=>{if(e.key==='Enter')openStudies()};
-$('study-reset').onclick=()=>run(async()=>{await change([{op:'reset_taste'}]);await openStudies()});
-async function openStudies(text){
+$('study-reset').onclick=()=>run(async()=>{await change([{op:towers?'reset_tower_taste':'reset_taste'}]);await openStudies()});
+async function openStudies(text,architecture=towers){
+  towers=architecture;
+  $('study-title').textContent=towers?'Tower studies':'Lake studies';
+  $('explore').setAttribute('aria-label',$('study-title').textContent);
+  $('study-text').hidden=towers;
+  $('study-help').textContent=towers?'Compare shape, height and twist. Tower preferences stay separate from maps.':'Plan view · blue water, pale buildings, dark vegetation. Preferences stay in this project.';
   if(text)$('study-text').value=text;
   if(!$('explore').open)$('explore').showModal();
   const ticket=++studyTicket, box=$('studies'),status=$('study-status');
-  box.replaceChildren();status.textContent='Calculating three maps…';
+  box.replaceChildren();status.textContent='Preparing alternatives…';
   try{
-    const batch=await api('/api/choices',{text:$('study-text').value,seed:studySeed,id:unique('valley'),origin:target.toArray().map((v,i)=>i===1?0:v)});
+    const batch=await api('/api/choices',{architecture,text:architecture?undefined:$('study-text').value,seed:studySeed,id:unique(architecture?'spire':'valley'),origin:target.toArray().map((v,i)=>i===1?0:v)});
     if(ticket!==studyTicket)return;
     status.textContent='Seed '+batch.seed+' · '+batch.votes+' comparisons · '+(batch.votes?'Ranked by your choices':'Choose a favorite to start learning');
-    batch.choices.forEach(({op,index,map,parts},rank)=>{
+    for(const [rank,{op,index,map,parts,plates}] of batch.choices.entries()){
       const card=document.createElement('section'),c=document.createElement('canvas');
       c.width=c.height=144;
       const ctx=c.getContext('2d');
-      map.forEach((v,k)=>{
+      if(architecture){
+        const data=await api('/api/draft',{base_revision:batch.revision,ops:[op]});
+        if(ticket!==studyTicket)return;
+        towerCard(c,data);
+      }else map.forEach((v,k)=>{
         const h=Math.min(1,v/34);
         ctx.fillStyle=v===0?'#388fb4':v===1?'#998575':v===2?'#fff2c6':v===240?'#233d30':'rgb('+[79+139*h,110+99*h,84+112*h].join(',')+')';
         ctx.fillRect(k%144,Math.floor(k/144),1,1);
       });
       const title=document.createElement('h3'),note=document.createElement('small'),actions=document.createElement('div');
       title.textContent=rank===2?'Wildcard':(batch.votes?'Rank ':'Option ')+(rank+1);
-      note.textContent=Math.round(op.density*100)+'% density · '+Math.round(op.radius*256)+' m lake · '+parts.toLocaleString()+' parts';
+      note.textContent=architecture?plates+' slabs · '+op.twist+'° · '+parts.toLocaleString()+' parts':Math.round(op.density*100)+'% density · '+Math.round(op.radius*256)+' m lake · '+parts.toLocaleString()+' parts';
       actions.className='pane-head';
       actions.append(button('Prefer','',()=>run(async()=>{
-        await perform('edit',batch.choices.filter(other=>other.index!==index).map(other=>({op:'prefer',seed:batch.seed,winner:index,loser:other.index})),batch.revision);
+        await perform('edit',batch.choices.filter(other=>other.index!==index).map(other=>({op:architecture?'prefer_tower':'prefer',seed:batch.seed,winner:index,loser:other.index})),batch.revision);
         studySeed=(batch.seed+1)>>>0;
         await openStudies();
       })),button('Build','action',()=>run(async()=>{
         await perform('edit',[op],batch.revision);
-        $('explore').close();select(op.id+'-11-ground');
+        $('explore').close();
+        if(architecture){
+          select(op.id+'-0-0');
+          for(const key of Object.keys(objects))if(key.startsWith(op.id+'-'))selection.add(key);
+          frame();select(null);return;
+        }
+        select(op.id+'-11-ground');
         for(const key of Object.keys(objects))if(key.startsWith(op.id+'-')&&key.endsWith('-ground'))selection.add(key);
         frame();select(null);
       })));
       card.append(title,c,note,actions);box.append(card);
-    });
+    }
   }catch(e){if(ticket===studyTicket)status.textContent=e.message}
 }

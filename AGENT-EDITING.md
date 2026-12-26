@@ -84,3 +84,24 @@ shoreline roughness and axis. It cannot see pixels, infer a road network,
 or learn new language. The browser generates three maps for plan views.
 MCP ranking skips geometry. The map marks approximate object centers and
 terrain samples, not precise building footprints or road boundaries.
+
+## Tower studies
+
+Use **Build → Tower studies** or enter `explore towers`. Each study shows two
+ranked designs and a wildcard. Previews render the actual Rust loft geometry
+with independent framing. Compare the slab count for scale. **Build** places
+the selected recipe at the current camera target projected onto y=0. Use an
+empty site. **Prefer** updates the local tower weights, then shows a new batch.
+Lake preferences stay separate. Undo or reset the tower preferences to revert.
+
+Use `maker_inspect` with
+`{"choices":{"architecture":true,"seed":42,"id":"west","origin":[0,0,0]}}`.
+The response contains a revision and three ready-to-run loft operations with
+predicted part and slab counts. Use `maker_edit` with dry_run before committing.
+For explicit feedback, send `{"op":"prefer_tower","seed":42,"winner":1,"loser":0}`
+with the batch seed and returned indices. Use `reset_tower_taste` to clear
+tower preferences only. Both changes use the normal revision and undo rules.
+
+The five weights cover density, base profile, crown profile, twist magnitude
+and handedness. Orientation and furniture are fixed within a batch so the
+comparison is about geometry. The ranker does not learn from screenshots.

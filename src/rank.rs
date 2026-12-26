@@ -18,6 +18,13 @@ fn features(seed: u32, i: usize) -> [f32; 5] {
     [u(1), u(2), u(3), u(4), if u(5) > 0. { 1. } else { -1. }]
 }
 impl Taste {
+    fn top(&self, seed: u32) -> [usize; 3] {
+        let mut ids: Vec<_> = (0..23).collect();
+        ids.sort_by_cached_key(|&i| {
+            std::cmp::Reverse((self.score(features(seed, i)) * 1_000_000.).round() as i32)
+        });
+        [ids[0], ids[1], 23]
+    }
     fn score(&self, x: [f32; 5]) -> f32 {
         self.weights.iter().zip(x).map(|(a, b)| a * b).sum()
     }
@@ -43,8 +50,31 @@ pub struct Query {
     #[serde(default)]
     origin: V,
     text: Option<String>,
+    #[serde(default)]
+    architecture: bool,
 }
 pub fn choices(p: &Project, q: Query, preview: bool) -> Result<Value> {
+    if q.architecture {
+        if q.text.is_some() {
+            return Err("Omit lake text for architecture studies".into());
+        }
+        let mut picks = vec![];
+        for index in p.architecture_taste.top(q.seed) {
+            let [height, base, crown, turn, hand] = features(q.seed, index);
+            let op = json!({"op":"loft","id":q.id,"position":q.origin,"seed":q.seed,
+                "density":0.55+height*0.43,"profile":[((base+1.)*4.).round() as u8,((crown+1.)*4.).round() as u8],
+                "twist":((turn+1.)*65.).round()*hand});
+            let Op::Loft(recipe) = serde_json::from_value(op.clone()).map_err(|e| e.to_string())?
+            else {
+                unreachable!()
+            };
+            let estimate = loft::inspect(recipe)?;
+            picks.push(json!({"index":index,"op":op,"parts":estimate["parts"],"plates":estimate["plates"]}));
+        }
+        return Ok(
+            json!({"revision":p.revision,"votes":p.architecture_taste.votes,"seed":q.seed,"choices":picks}),
+        );
+    }
     let text = q.text.as_deref().unwrap_or("a lake between two cities");
     let base = spatial::inspect(
         serde_json::from_value(json!({"id":q.id,"origin":q.origin,"seed":q.seed,"text":text}))
@@ -53,14 +83,8 @@ pub fn choices(p: &Project, q: Query, preview: bool) -> Result<Value> {
     if base["between"][1] != "lake" {
         return Err("Choose a lake between two places".into());
     }
-    let mut ids: Vec<_> = (0..23).collect();
-    ids.sort_by(|&a, &b| {
-        p.taste
-            .score(features(q.seed, b))
-            .total_cmp(&p.taste.score(features(q.seed, a)))
-    });
     let mut picks = vec![];
-    for i in [ids[0], ids[1], 23] {
+    for i in p.taste.top(q.seed) {
         let [radius, density, relief, rough, axis] = features(q.seed, i);
         let mut op = base.clone();
         op["seed"] = json!(q.seed.wrapping_add(i as u32 * 7919));
@@ -174,4 +198,36 @@ fn learns_synthetic_lake_preference_on_unseen_seeds() {
         .count();
     println!("Held-out synthetic pairs: {hits}/100");
     assert!(hits >= 80);
+}
+
+#[test]
+fn short_tower_votes_transfer_to_new_batches() {
+    let mut project = Project::empty();
+    let lake = project.taste.top(42);
+    for seed in 0..48 {
+        let winner = usize::from(features(seed, 1)[0] < features(seed, 0)[0]);
+        project
+            .architecture_taste
+            .train(Vote {
+                seed,
+                winner,
+                loser: 1 - winner,
+            })
+            .unwrap();
+    }
+    let mut total = 0.;
+    let mut baseline = 0.;
+    for seed in 200..300 {
+        let [pick, _, wildcard] = project.architecture_taste.top(seed);
+        assert_eq!(wildcard, 23);
+        total += 0.55 + features(seed, pick)[0] * 0.43;
+        baseline += 0.55 + features(seed, 0)[0] * 0.43;
+    }
+    println!(
+        "Synthetic short tower votes, held-out mean density {:.3} to {:.3}",
+        baseline / 100.,
+        total / 100.
+    );
+    assert!(total < baseline * 0.6);
+    assert_eq!(project.taste.top(42), lake);
 }

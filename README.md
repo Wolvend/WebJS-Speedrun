@@ -6,6 +6,8 @@ Build editable 3D worlds from short instructions. A local Rust engine generates 
 
 In an empty project, enter `explore a lake between two cities` or choose **Build → Lake studies**. Compare two ranked plans and a wildcard. **Prefer** teaches a five-weight model which layouts you like. **Build** places a map without changing your preferences. Try `a lake between a village and a forest` to change the surroundings.
 
+To compare tower designs, open **Build → Tower studies** or enter `explore towers`. The editor renders three options with predicted part counts. Preferences for architecture and landscapes are stored separately.
+
 Press **5** and choose **Procedural architecture → Loft · spiral core** to add twisting towers. Use the [virtual MCP guide](AGENT-EDITING.md) to estimate geometry costs and send revision-checked edits. Saved recipes, the `speedrun-maker` executable, the `webjs-maker` connection and the [GitHub URL](https://github.com/Wolvend/WebJS-Speedrun) remain compatible.
 
 ## Build your own models
