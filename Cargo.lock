@@ -119,7 +119,16 @@ dependencies = [
  "jpeg-encoder",
  "serde",
  "serde_json",
+ "speedrun-timeline",
  "tiny_http",
+]
+
+[[package]]
+name = "speedrun-timeline"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

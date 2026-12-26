@@ -27,6 +27,7 @@ mod wilds;
 mod alpine;
 mod biome;
 mod builder;
+mod motion;
 mod harbor;
 mod shore;
 mod hydrology;
@@ -124,13 +125,14 @@ impl Object {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
+    #[serde(default)] timeline:speedrun_timeline::Timeline,
     format: u32, revision: u64, objects: Objects,
     #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
     assemblies: library::Library,
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] models:builder::Registry,
 }
 impl Project {
-    fn empty() -> Self { Self { format:1, revision:0, models:Default::default(), objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
+    fn empty() -> Self { Self { timeline:Default::default(), format:1, revision:0, models:Default::default(), objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
     fn example() -> Self {
         let mut p=Self::empty();
         for (id,model,pos,yaw) in [
@@ -186,6 +188,8 @@ struct AtRevision { base_revision: u64 }
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
     DeriveModel{id:String,source:String,#[serde(default)] patches:builder::Overrides},
+    Timeline{fps:Option<u8>,frames:Option<u32>,tracks:Option<BTreeMap<String,Option<speedrun_timeline::Track>>>},
+    Key{id:String,frame:u32,value:V},
     AddParts{model:String,nodes:Vec<builder::Node>,count:Option<u8>,step:Option<V>},
     DefineModel{id:String,definition:builder::Definition},
     EditPart{model:String,part:String,instance:Option<String>,#[serde(default)] patch:builder::Patch,#[serde(default)] reset:bool},
@@ -366,7 +370,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         }
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::AddParts{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -417,7 +421,7 @@ impl State {
             serde_json::from_slice::<Project>(&fs::read(&path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?
         }else if empty {Project::empty()} else {Project::example()};
         if project.format!=1 {return Err("Unsupported project format".into());}
-        builder::load(&mut project)?;
+        builder::load(&mut project)?;motion::validate(&project)?;
         validate_objects(&project.objects)?;
         library::validate_library(&project.assemblies)?;
         let batches=compile(&project.objects, None)?;
@@ -491,6 +495,13 @@ impl State {
             if matches!(&op,Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
                 Op::DeriveModel{id,source,patches}=>builder::derive(&mut next,id,source,patches)?,
+                Op::Timeline{fps,frames,tracks}=>{
+                    if let Some(v)=fps{next.timeline.fps=v;}
+                    if let Some(v)=frames{next.timeline.frames=v;}
+                    for (id,t) in tracks.unwrap_or_default(){if let Some(t)=t{next.timeline.tracks.insert(id,t);}else{next.timeline.tracks.remove(&id);}}
+                }
+                Op::Key{id,frame,value}=>motion::key(&mut next,id,frame,value)?,
+                Op::Clear=>{next.objects.clear();next.timeline=Default::default();}
                 Op::AddParts{model,nodes,count,step}=>builder::append(&mut next,model,nodes,count.unwrap_or(1),step)?,
                 Op::DefineModel{id,definition}=>builder::define(&mut next,id,definition)?,
                 Op::EditPart{model,part,instance,patch,reset}=>builder::edit(&mut next,model,part,instance,patch,reset)?,
@@ -503,6 +514,7 @@ impl State {
             }
         }
         builder::hydrate(&mut next)?;
+        motion::validate(&next)?;
         Ok(next)
     }
     fn edit(&mut self,e:Edit)->Result<Value>{
@@ -571,6 +583,12 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
                 let query=library::param(req.url(),"q");
                 let limit=library::param(req.url(),"limit").parse::<usize>().unwrap_or(12).clamp(1,300);
                 json_response(req,200,library::object_search(&state.project,&query,limit));
+            }
+            "/api/timeline"=>{
+                let start=library::param(req.url(),"start").parse::<u32>().unwrap_or(0);
+                let t=&state.project.timeline;
+                let samples=(start..start.saturating_add(48).min(t.frames)).map(|f|t.sample(f)).collect::<Result<Vec<_>>>();
+                match samples{Ok(rows)=>json_response(req,200,json!({"revision":state.project.revision,"fps":t.fps,"frames":t.frames,"start":start,"rows":rows})),Err(e)=>json_response(req,400,json!({"error":e}))}
             }
             "/api/models"=>json_response(req,200,json!({"revision":state.project.revision,"models":state.project.models})),
             "/api/assembly"=>{

@@ -141,3 +141,4 @@ h1,h2{font-size:15px}.library,.inspector{padding:12px;gap:8px}
 #builder #mb-level{vertical-align:middle}
 #builder #mb-min{width:54px}
 #builder #mb-view{display:block;height:auto;aspect-ratio:9/7} #builder #mb-level{display:inline-block;width:16px;height:16px} #builder .mb-main>div{min-width:0} #builder #mb-count{margin-left:auto}
+dialog#motion{position:fixed;inset:auto 0 58px;margin:auto;width:fit-content;max-width:95vw;padding:10px;border:1px solid #566471;border-radius:10px;background:#18212a;color:#edf4ff;z-index:80;font:12px system-ui}

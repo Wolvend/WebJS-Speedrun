@@ -197,3 +197,5 @@ See [100 development ideas](WORLD-ROADMAP.md).
 The Rust generator traces a main route, steering toward low grades and gentle turns. Side roads begin on the main route. Candidate buildings face their frontage and pass footprint and road clearance tests before insertion. Open lots can receive stone walls, a well and clustered planting. The browser projects entrances onto the saved routes and composites paths and shoulders before the unmarked road surfaces. The underlying terrain remains editable as a height field. This is a local heuristic and does not guarantee maximum road grade or accessibility.
 
 References for the independently implemented approach include [Martin Evans on road constraints](https://martindevans.me/game-development/2015/12/11/Procedural-Generation-For-Dummies-Roads/), [MapGenerator streamline integration](https://github.com/ProbableTrain/MapGenerator/blob/master/src/ts/impl/streamlines.ts) and [Red Blob Games on multiscale noise](https://www.redblobgames.com/maps/terrain-from-noise/).
+
+[Timeline, virtual MCP and Cut evidence](timeline/README.md)

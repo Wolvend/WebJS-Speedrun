@@ -179,6 +179,20 @@ async function run(){
       assert.equal((await rpc('maker_edit',{base_revision,ops:[patch]})).isError,true);
       assert.equal((await rpc('maker_edit',{base_revision:single.revision,ops:[{...patch,patch:{script:'invalid'}}]})).isError,true);
     }
+    if(process.argv.includes('--timeline')){
+      const base_revision=data(await rpc('maker_inspect',{})).revision;
+      const ops=[{op:'add',object:{id:'actor',prefab:'bench',position:[0,0,0]}},
+        {op:'timeline',frames:120,tracks:{actor:{keys:[[0,[0,0,0]],[119,[119,0,0]]]}}}];
+      const {revision}=data(await rpc('maker_edit',{base_revision,ops}));
+      assert.equal(revision,base_revision+1);
+      assert.deepEqual(data(await rpc('maker_inspect',{track:'actor',revision,frame:60})).pose,[60,0,0]);
+      assert.equal((await rpc('maker_inspect',{track:'actor',revision:base_revision})).isError,true);
+      const {evidence}=data(await rpc('maker_inspect',{track:'actor',revision,cut:true}));
+      assert.equal(evidence.length,3);
+      assert.deepEqual(evidence[0].dependencies,evidence.slice(1).map(e=>e.key));
+      await fs.mkdir('artifacts',{recursive:true});
+      await fs.writeFile('artifacts/timeline-evidence.json',JSON.stringify(evidence));
+    }
     console.log('Native virtual MCP passed: five tools; blocked shell, URL and path; shared browser revision; foreign origin rejected.');
   }finally{
     clearTimeout(timeout);

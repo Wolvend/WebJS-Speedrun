@@ -13,3 +13,6 @@ tiny_http = "0.12"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[dependencies.speedrun-timeline]
+path="timeline"

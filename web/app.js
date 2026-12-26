@@ -553,6 +553,7 @@ function dropBatch(key){
   if(m){if(m.material!==standard){m.material.map.dispose();m.material.dispose();}m.removeFromParent();m.geometry.dispose();m.dispose();meshes.delete(key);}
 }
 function rebuild(w){
+  stopMotion();
   revision=w.revision;objects=w.objects;stats=w.stats;
   for(const key of meshes.keys()) if(!(key in w.batches))dropBatch(key);
   for(const [key,b] of Object.entries(w.batches))applyBatch(key,b);
@@ -561,6 +562,7 @@ function rebuild(w){
 function diff(w){
   if(w.revision<=revision)return;
   if(w.revision!==revision+1){run(reload);return}
+  stopMotion();
   revision=w.revision;stats=w.stats;
   for(const id of w.diff.removed)delete objects[id];
   Object.assign(objects,w.diff.objects);
@@ -987,6 +989,7 @@ const canvas=renderer.domElement;
 canvas.setAttribute('aria-label','Interactive model viewport');
 canvas.addEventListener('pointerdown',e=>{
   if(e.button!==0||drag)return;
+  if(motion && (tool==='move'||placing))stopMotion();
   drag={x:e.clientX,y:e.clientY,count:0};
   canvas.setPointerCapture(e.pointerId);
   if(tool==='move'&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!additive){
@@ -2113,3 +2116,88 @@ mb('place').onclick=()=>commitModel(true);
 mb('close').onclick=()=>$('builder').close();
 mb('edit').onclick=()=>run(()=>openBuilder(selected));
 $('builder').onclose=()=>{clearTimeout(studio.timer);releaseStudio(studio);studio=null};
+
+// Timeline uses bounded Rust-evaluated pages. Keep the editable matrices intact.
+let motion=null;
+const clockUI=$('motion'), scrub=$('motion-frame');
+function pauseMotion(){
+  if(!motion)return;
+  motion.seq++;
+  cancelAnimationFrame(motion.raf);
+  motion.playing=false;
+  $('motion-play').textContent='Play';
+}
+function stopMotion(){
+  if(!motion)return;
+  pauseMotion();
+  for(const {mesh,index,original,culled} of motion.parts){
+    mesh.setMatrixAt(index,original);mesh.instanceMatrix.needsUpdate=true;mesh.frustumCulled=culled;
+  }
+  camera.position.copy(motion.eye);target.copy(motion.aim);
+  motion=null;clockUI.close();invalidate();
+}
+async function seekMotion(frame){
+  const m=motion;
+  if(!m)return;
+  const request=++m.seq;
+  if(!m.page || frame<m.page.start || frame>=m.page.start+m.page.rows.length){
+    const page=await api('/api/timeline?start='+Math.floor(frame/48)*48);
+    if(m!==motion||request!==m.seq)return;
+    if(page.revision!==revision){stopMotion();throw Error('Scene changed. Reopen timeline.');}
+    m.page=page;
+  }
+  const {fps,frames,start,rows}=m.page;
+  const row=rows[frame-start];
+  if(!row){stopMotion();throw Error('Outside timeline');}
+  if(!m.ready){
+    m.ready=true;
+    for(const mesh of meshes.values())mesh.userData.ids.forEach((id,index)=>{
+      if(!Object.hasOwn(row,id))return;
+      const original=new THREE.Matrix4();mesh.getMatrixAt(index,original);
+      m.parts.push({mesh,index,original,id,culled:mesh.frustumCulled});
+    });
+  }
+  const mat=new THREE.Matrix4();
+  for(const {mesh,index,original,id} of m.parts){
+    mat.makeTranslation(...row[id]).multiply(original);
+    mesh.setMatrixAt(index,mat);mesh.instanceMatrix.needsUpdate=true;mesh.frustumCulled=false;
+  }
+  if(row['@eye'])camera.position.fromArray(row['@eye']);
+  if(row['@aim'])target.fromArray(row['@aim']);
+  scrub.max=frames-1;scrub.value=frame;
+  $('motion-info').textContent=frame+' / '+(frames-1)+' · '+fps+' fps';
+  invalidate();
+}
+async function openMotion(frame=0){
+  stopMotion();
+  motion={parts:[],seq:0,eye:camera.position.clone(),aim:target.clone()};
+  clockUI.show();
+  try{await seekMotion(frame)}catch(e){stopMotion();throw e}
+}
+$('motion-open').onclick=()=>run(()=>openMotion());
+$('motion-close').onclick=stopMotion;
+clockUI.oncancel=stopMotion;
+scrub.oninput=()=>{pauseMotion();run(()=>seekMotion(+scrub.value))};
+$('motion-play').onclick=()=>{
+  const m=motion;
+  if(!m?.page)return;
+  if(m.playing)return pauseMotion();
+  const {fps,frames}=m.page;
+  const start=performance.now()-(+scrub.value===frames-1?0:+scrub.value)*1000/fps;
+  m.playing=true;$('motion-play').textContent='Pause';
+  const tick=async()=>{
+    if(m!==motion||!m.playing)return;
+    const frame=Math.min(frames-1,Math.floor((performance.now()-start)*fps/1000));
+    if(frame!==+scrub.value)await seekMotion(frame);
+    if(m!==motion||!m.playing)return;
+    if(frame===frames-1)return pauseMotion();
+    m.raf=requestAnimationFrame(()=>run(tick));
+  };
+  run(tick);
+};
+$('motion-key').onclick=()=>run(async()=>{
+  if(!motion?.page)return;
+  const frame=+scrub.value;
+  const ops=[['@eye',camera.position],['@aim',target]].map(([id,v])=>({op:'key',id,frame,value:v.toArray()}));
+  stopMotion();await perform('edit',ops,revision);await openMotion(frame);
+});

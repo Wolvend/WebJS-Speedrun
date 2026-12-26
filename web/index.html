@@ -10,8 +10,13 @@
   <nav id="menus" aria-label="Workspace menus"></nav>
   <button id="find">Search <kbd>Ctrl K</kbd></button>
   <div class="file"><span class="dot"></span><span id="project-name">Floodgate</span><span class="slash">/</span><span id="revision">Loading</span></div>
-  <nav aria-label="Project actions"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="ai-open">AI view</button><button id="export-project">Project JSON</button><button class="accent" id="export-guides">Export guides</button></nav>
+  <nav aria-label="Project actions"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="motion-open">Timeline</button><button id="ai-open">AI view</button><button id="export-project">Project JSON</button><button class="accent" id="export-guides">Export guides</button></nav>
 </header>
+<dialog id="motion" aria-label="Timeline">
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+<button id="motion-play">Play</button><input id="motion-frame" type="range" min="0" value="0" aria-label="Frame" style="width:min(33vw,440px)"><output id="motion-info"></output>
+<button id="motion-key">Key camera</button><button id="motion-close">Close</button>
+</div></dialog>
 <dialog id="builder" aria-label="Model builder">
 <div class="pane-head"><h2>Model builder</h2><button id="mb-close">Cancel</button></div>
 <div class="mb-bar"><select id="mb-family" aria-label="Model family"></select><input id="mb-name" aria-label="Family ID" maxlength="64"><select id="mb-scope" aria-label="Edit scope"><option value="family">Entire family</option><option value="one">Selected instance</option></select><label>Detail <input id="mb-detail" type="range" min="0" max="4" value="4"></label></div>

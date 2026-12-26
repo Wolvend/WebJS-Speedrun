@@ -29,11 +29,11 @@ fn schema(properties:Value,required:&[&str])->Value {
 
 fn tools()->Value{
     let query=json!({"kits":{"type":"boolean","description":"Search built-in district kits. Pass returned kit: ID as stamp assembly."},"sheet":{"type":"boolean","description":"Show up to five models left to right in match order."},"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":24}});
-    let inspect=json!({"part":{"type":"string","maxLength":64},"help":{"enum":["edit","model","world"]},"model":{"type":"string","maxLength":64},"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":48}});
+    let inspect=json!({"track":{"type":"string","maxLength":64},"frame":{"type":"integer","minimum":0},"cut":{"type":"boolean"},"revision":{"type":"integer","minimum":0},"part":{"type":"string","maxLength":64},"help":{"enum":["edit","model","world","timeline"]},"model":{"type":"string","maxLength":64},"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":48}});
     json!({"tools":[
         {"name":"maker_catalog","description":"Find a compact shortlist of prefabs and assemblies in this virtual scene.","inputSchema":schema(query,&[])},
         {"name":"maker_inspect","description":"Read a bounded object list, or use model to fetch its definition (* lists project model IDs). Add part for a single node or part=* for IDs only.","inputSchema":schema(inspect,&[])},
-        {"name":"maker_edit","description":"Atomic scene ops. Set dry_run to preview, view for image. add, set, pattern, transform, stamp, define_model, derive_model, edit_part, model_level, generate and more. Request maker_inspect help=edit, model or world for syntax.","inputSchema":schema(json!({"lighting":{"type":"boolean","description":"Optional depth-based contact shading. Defaults off."},"view":{"enum":["iso","top","front"]},"dry_run":{"type":"boolean"},"base_revision":{"type":"integer","minimum":0},"ops":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object"}}}),&["base_revision","ops"])},
+        {"name":"maker_edit","description":"Atomic scene ops. Set dry_run to preview, view for image. add, set, pattern, transform, stamp, define_model, derive_model, edit_part, model_level, generate and more. Request maker_inspect help=edit, model, timeline or world for syntax.","inputSchema":schema(json!({"lighting":{"type":"boolean","description":"Optional depth-based contact shading. Defaults off."},"view":{"enum":["iso","top","front"]},"dry_run":{"type":"boolean"},"base_revision":{"type":"integer","minimum":0},"ops":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object"}}}),&["base_revision","ops"])},
         {"name":"maker_history","description":"Undo or redo a revision in this virtual scene.","inputSchema":schema(json!({"base_revision":{"type":"integer","minimum":0},"action":{"enum":["undo","redo"],"type":"string"}}),&["base_revision","action"])},
         {"name":"maker_preview","description":"Set view to iso, front or top for a 320x208 construction image. Use id for one object or ids for a group. Set since only for identical framing to skip unchanged revisions.","inputSchema":schema(json!({"lighting":{"type":"boolean","description":"Optional depth-based contact shading. Defaults off."},"view":{"enum":["iso","front","top"]},"since":{"type":"integer","minimum":0},"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256,"uniqueItems":true},"id":{"type":"string","maxLength":64},"revision":{"type":"integer","minimum":0}}),&[])}
     ]})
@@ -74,6 +74,14 @@ fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
         }
         "maker_inspect"=>{
             let mut args=call.arguments;
+            let track=take_option::<String>(&mut args,"track")?;
+            let frame=take_option::<u32>(&mut args,"frame")?;
+            let cut=take_option::<bool>(&mut args,"cut")?.unwrap_or(false);
+            if let Some(r)=take_option::<u64>(&mut args,"revision")?{s.check_revision(r)?;}
+            if track.is_some()||frame.is_some()||cut{
+                if !args.as_object().is_some_and(|a|a.is_empty()){return Err("Use timeline fields alone".into());}
+                return motion::inspect(&s.project,track.as_deref(),frame,cut);
+            }
             let help=take_option::<String>(&mut args,"help")?;
             let part=take_option::<String>(&mut args,"part")?;
             let model=take_option::<String>(&mut args,"model")?;
@@ -81,6 +89,7 @@ fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
             if let Some(topic)=help{
                 let text=match topic.as_str(){
                     "edit"=>"Set view to iso, top or front for an inline construction image. Apply a typed revision-pinned batch to this virtual scene. Use transform {ids OR prefix,offset:[x,y,z],yaw degrees,scale factor,pivot optional; defaults to mean position}, remember {id,name,ids} up to 64, stamp {id,assembly,position,count:[nx,nz],spacing:[dx,dz],yaw,scale}, add, set (variant 0..23), remove, duplicate, pattern, snap, import_assembly or clear.",
+                    "timeline"=>motion::HELP,
                     "model"=>"define_model {id,definition:{version:1,nodes:[{id,shape:box|sphere|cylinder|cone|torus,size:[x,y,z],color:#rrggbb,parent?,socket?:V,pivot?:V,offset?:V,rotation?:V,limits?:[V,V],to?:earlier node ID for auto-length Y strut,end?:V,keep_level?:bool,detail?:0..4}]}}. add_parts {model,nodes,count?,step?:V} appends a group, repeats along parent-local step (IDs a,a-1,...; internal links follow). Max 128 parts total. derive_model {id,source,patches?:{partID:patch}} forks a project model or built-in (p0,p1,...). Parents first. Socket and pivot use half extents. Use model ID as prefab with add or pattern. edit_part {model,part,instance?,patch:{size?,color?,rotation?,offset?},reset?:bool}, model_level {id,level:0..4}.",
                     "world"=>"Generate with {op:generate,id,layout:village|city|megacity|forest|scatter|fringe|wildcard|mountain|river|coast|port,origin:[x,y,z],seed:uint32,color_seed?:uint32,cells:1..48,density?:0.01..1,spacing?:1..100,biome?:auto|temperate|desert|alpine|snow|volcanic,snow_line?:0..1,greenery?:0..1,river_width?:meters,roundabout_chance?:0..1,roundabouts?:off|rare|one,parking?:auto|none|retail,profile?:alpine|ridge|canyon|mesa|glacial|gorge|caldera|spires,steepness?:0..1,azimuth?:0..360,rockiness?:0..1,roughness?:0..1,main_width?:3..24,curvature?:0..1,road_style?:auto|boulevard|main_road|high_street|highway,detailed?:bool,relief?:0..250,palette?:prefab IDs,heightmap?:flat square 2..65 heights in meters}. Wildcard cycles forest, fringe, village, city, megacity with seed modulo 5. Fringe blends woodland into streets and requires at least 5 cells and no palette. Set dry_run to preview without saving.",
                     _=>return Err("Use edit, model or world".into())
