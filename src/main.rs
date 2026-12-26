@@ -749,6 +749,23 @@ fn handle(mut req:Request,state:&mut State,host:&str,ushbar:Option<&str>) {
         }
         return;
     }
+    if url=="/api/walk" {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Walk {id:String,revision:u64}
+        let result=body::<Walk>(&mut req).and_then(|query|{
+            state.check_revision(query.revision)?;
+            let mut plan=circulation::inspect(&state.project,&query.id,true)?;
+            let base=query.id.rsplit_once('-').ok_or("Select a tower floor")?.0;
+            plan["tower"]=circulation::routes(&state.project,base)?;
+            Ok(plan)
+        });
+        match result{
+            Ok(data)=>json_response(req,200,data),
+            Err(error)=>json_response(req,422,json!({"error":error})),
+        }
+        return;
+    }
     if url=="/api/choices" {
         match body::<rank::Query>(&mut req).and_then(|q|rank::choices(&state.project,q,true)){
             Ok(data)=>json_response(req,200,data),

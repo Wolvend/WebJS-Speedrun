@@ -123,8 +123,10 @@ parts. After editing a partition or furniture, inspect circulation again.
 
 The Rust check uses a 10 cm grid in local coordinates and a 35 cm margin
 around floor-model obstacles. It measures routes from a point just inside
-each room to the stair approach, excluding the shaft. This horizontal check excludes
-external props. Stair clearance is evaluated separately by `routes`. It applies to
+each room to the stair approach, excluding the shaft. The search considers eight directions and
+rejects diagonal shortcuts across blocked corners. Nearby non-terrain props
+also affect the grid. `nearby_obstacles` lists up to 16 contributing object
+IDs. Tilted props use conservative bounding boxes. Stair clearance is evaluated separately by `routes`. It applies to
 new fitted lofts only. Economy and exterior-only models omit room geometry.
 
 ### Entrance access and room feedback

@@ -165,3 +165,9 @@ dialog#motion{position:fixed;inset:auto 0 58px;margin:auto;width:fit-content;max
 #studies canvas{width:100%;height:auto;cursor:default;margin-bottom:8px;border-radius:6px;image-rendering:pixelated}
 #studies small,#explore small{color:#b5c5cf}
 #study-roll,#study-reset{white-space:nowrap}
+
+#walk{width:min(590px,94vw);padding:16px;background:#161e27;color:#edf4ff;border:1px solid #495a68;border-radius:14px}
+#walk::backdrop{background:#030910b8}
+#walk .pane-head{margin:7px 0}
+#walk-map{width:min(100%,58vh);height:auto;cursor:default;margin:auto;border-radius:8px}
+#walk-detail{color:#c0d1d9;font-size:12px}

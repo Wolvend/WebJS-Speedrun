@@ -45,6 +45,14 @@
 <div id="mb-library-status" role="status" aria-live="polite"></div>
 </details>
 </dialog>
+<dialog id="walk" aria-label="Walk routes">
+  <div class="pane-head"><h2>Walk routes</h2><button id="walk-close">Close</button></div>
+  <div class="pane-head"><select id="walk-floor" aria-label="Floor"></select><button id="walk-refresh">Refresh</button></div>
+  <p id="walk-summary"></p>
+  <canvas id="walk-map" width="560" height="560"></canvas>
+  <p id="walk-detail"></p>
+  <div class="pane-head"><button id="walk-west">Walk west room</button><button id="walk-east">Walk east room</button></div>
+</dialog>
 <dialog id="explore" aria-label="Lake studies">
 <div class="pane-head"><h2 id="study-title">Lake studies</h2><button id="exit-study">Close</button></div>
 <div class="pane-head"><input id="study-text" aria-label="Map phrase" value="A lake between two cities"><button id="study-roll">New batch</button></div>

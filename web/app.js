@@ -962,6 +962,7 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='walk')return openWalk(text.trim().split(/\s+/)[1]);
   if(verb==='explore')return args[0]==='towers'?openStudies('',true):openStudies(args.join(' '),false);
   if(verb==='map'||raw.includes(' between ')||raw.includes(' separated by ')){
     const id=unique('region');
@@ -1201,7 +1202,7 @@ $('properties').onsubmit=e=>{
 $('command-form').onsubmit=e=>{e.preventDefault();run(()=>command($('command').value));};
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>preset(b.dataset.view);
 window.addEventListener('keydown',e=>{
-  if($('explore').open||$('builder').open||$('generator').open||$('palette').open||$('selection-menu').matches(':popover-open'))return;
+  if($('walk').open||$('explore').open||$('builder').open||$('generator').open||$('palette').open||$('selection-menu').matches(':popover-open'))return;
   if(e.key==='Escape'&&document.querySelector('#menus details[open]')){closeMenus();return;}
   if(e.key==='Escape'&&document.body.classList.contains('focused')){document.body.classList.remove('focused');return;}
   if(e.key==='Escape'){resetTools();cancelPlacement();closePanel();return;}
@@ -1612,6 +1613,7 @@ const actions={
     ['Model builder',()=>openBuilder()],
     ['Modular blocks',()=>setTool('blocks')],
     ['World generator',openGenerator],
+    ['Walk routes',()=>run(()=>openWalk())],
     ['Tower studies',()=>openStudies('',true)],
     ['Lake studies',()=>openStudies('',false)],
     ['Place model',()=>openSearch('Models')],
@@ -2634,4 +2636,61 @@ async function openStudies(text,architecture=towers){
       card.append(title,c,note,actions);box.append(card);
     }
   }catch(e){if(ticket===studyTicket)status.textContent=e.message}
+}
+
+let walkTicket=0,walkFrame=0;
+function stopWalk(){
+  cancelAnimationFrame(walkFrame);
+  walkTicket++;
+}
+$('walk-close').onclick=()=>$('walk').close();
+$('walk').onclose=stopWalk;
+$('walk-floor').onchange=$('walk-refresh').onclick=()=>run(()=>openWalk($('walk-floor').value));
+async function openWalk(id){
+  stopWalk();
+  const ticket=walkTicket, picker=$('walk-floor'), map=$('walk-map');
+  const ids=Object.keys(objects).filter(k=>objects[k+'-core']&&/-\d+-\d+$/.test(k)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  if(!ids.length)throw Error('Build a fitted loft in Tower studies first.');
+  picker.replaceChildren(...ids.map(key=>new Option(key,key)));
+  picker.value=id||([selected,selected?.replace(/-core$/,'')].find(k=>ids.includes(k))||ids[0]);
+  if(!picker.value)throw Error('Unknown loft floor.');
+  if(!$('walk').open)$('walk').showModal();
+  $('walk-summary').textContent='Checking routes…';
+  $('walk-detail').textContent='';
+  map.hidden=true;
+  for(const side of ['west','east'])$('walk-'+side).disabled=true;
+  let plan;
+  try{plan=await api('/api/walk',{revision,id:picker.value})}
+  catch(error){if(ticket===walkTicket)$('walk-summary').textContent=error.message;return}
+  if(ticket!==walkTicket)return;
+  const tower=plan.tower;
+  const connections=tower.west_east_by_floor;
+  for(const option of picker.options){
+    const index=Number(option.value.split('-').pop());
+    if(option.value!==tower.tower+'-'+index||!connections[index])continue;
+    const [west,east]=connections[index];
+    option.textContent=option.value+(west&&east?'':!west&&!east?' · both disconnected':west?' · east disconnected':' · west disconnected');
+  }
+  $('walk-summary').textContent=tower.reachable+' / '+tower.rooms+' rooms connected to entrance · '+(tower.obstruction||tower.first_break||'Stairs clear');
+  $('walk-detail').textContent=plan.nearby_obstacles.length?'Red · '+plan.nearby_obstacles.join(', '):'Green to stairs · orange to entrance on ground floor';
+  map.hidden=false;floorCard(map,plan);
+  for(const room of plan.rooms){
+    const b=$('walk-'+room.side);
+    b.disabled=!room.reachable;
+    b.textContent=room.reachable?'Walk from '+room.side+' · '+room.meters.toFixed(2)+' m':room.side+' blocked';
+    b.onclick=()=>{
+      cancelAnimationFrame(walkFrame);
+      const path=room.path.concat(plan.exit_path?.slice().reverse()||[]);
+      const start=performance.now();
+      function tick(now){
+        if(ticket!==walkTicket)return;
+        const i=Math.min(path.length-1,Math.floor((now-start)/60));
+        floorCard(map,plan);
+        const ctx=map.getContext('2d');ctx.beginPath();ctx.arc(...path[i],.21,0,2*Math.PI);
+        ctx.fillStyle='#145bde';ctx.fill();ctx.lineWidth=.06;ctx.strokeStyle='white';ctx.stroke();
+        if(i<path.length-1)walkFrame=requestAnimationFrame(tick);
+      }
+      walkFrame=requestAnimationFrame(tick);
+    };
+  }
 }

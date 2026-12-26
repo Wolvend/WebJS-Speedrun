@@ -1,6 +1,6 @@
 //! Local floor graph and conservative 10 cm horizontal clearance check.
 use super::*;
-use std::collections::VecDeque;
+use std::{cmp::Reverse, collections::BinaryHeap};
 
 // Shared between the renderer and local preference learner.
 pub fn furnishing(seed: usize) -> (usize, f32, [f32; 2]) {
@@ -107,7 +107,92 @@ fn point(k: usize) -> [f32; 2] {
     ]
 }
 
+// Reuse one spatial shortlist for every floor in a tower.
+fn neighbors<'a>(p: &'a Project, floor: &Object) -> Result<Vec<&'a Object>> {
+    let reach = floor.scale * 6.0 + 0.35;
+    let mut result = Vec::new();
+    for o in p.objects.values().filter(|o| o.heights.is_empty()) {
+        let (lo, hi) = bounds(o)?;
+        if [0, 2]
+            .iter()
+            .all(|&i| lo[i] <= floor.position[i] + reach && hi[i] >= floor.position[i] - reach)
+        {
+            result.push(o)
+        }
+    }
+    Ok(result)
+}
+
+// Only visit cells inside the rotated obstacle's inflated bounding rectangle.
+fn mark(grid: &mut [bool], x: f32, z: f32, w: f32, d: f32, yaw: f32, pad: f32) -> bool {
+    let (sin, cos) = yaw.to_radians().sin_cos();
+    let (a, b) = (w * 0.5 + pad, d * 0.5 + pad);
+    let span = |v: f32, r: f32| {
+        let index = |n: f32| (n * 10. + CENTER as f32).clamp(0., W as f32);
+        index(v - r).floor() as usize..(index(v + r).ceil() as usize + 1).min(W)
+    };
+    let horizontal = span(x, a * cos.abs() + b * sin.abs());
+    let mut changed = false;
+    for j in span(z, a * sin.abs() + b * cos.abs()) {
+        for i in horizontal.clone() {
+            let k = j * W + i;
+            if grid[k] {
+                continue;
+            }
+            let [u, v] = point(k);
+            let (dx, dz) = (u - x, v - z);
+            if (cos * dx - sin * dz).abs() < a && (sin * dx + cos * dz).abs() < b {
+                grid[k] = true;
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+// Millimetre costs, no diagonal shortcuts through a closed doorway.
+fn paths(grid: &[bool], start: usize) -> (Vec<usize>, Vec<u32>) {
+    let mut prev = vec![usize::MAX; W * W];
+    let mut cost = vec![u32::MAX; W * W];
+    let mut queue = BinaryHeap::new();
+    if !grid[start] {
+        prev[start] = start;
+        cost[start] = 0;
+        queue.push(Reverse((0u32, start)))
+    }
+    while let Some(Reverse((distance, k))) = queue.pop() {
+        if distance != cost[k] {
+            continue;
+        }
+        for dx in [-1isize, 0, 1] {
+            for dz in [-1isize, 0, 1] {
+                if dx == 0 && dz == 0 {
+                    continue;
+                }
+                let diagonal = dx != 0 && dz != 0;
+                let row = dz * W as isize;
+                let next = (k as isize + dx + row) as usize;
+                let score = distance + if diagonal { 141 } else { 100 };
+                if grid[next]
+                    || score >= cost[next]
+                    || diagonal
+                        && (grid[(k as isize + dx) as usize] || grid[(k as isize + row) as usize])
+                {
+                    continue;
+                }
+                cost[next] = score;
+                prev[next] = k;
+                queue.push(Reverse((score, next)));
+            }
+        }
+    }
+    (prev, cost)
+}
 pub fn inspect(p: &Project, id: &str, draw: bool) -> Result<Value> {
+    let floor = p.objects.get(id).ok_or("Unknown floor")?;
+    inspect_near(p, id, draw, &neighbors(p, floor)?)
+}
+fn inspect_near(p: &Project, id: &str, draw: bool, nearby: &[&Object]) -> Result<Value> {
     let floor = p.objects.get(id).ok_or("Unknown floor")?;
     let def = p
         .models
@@ -158,48 +243,66 @@ pub fn inspect(p: &Project, id: &str, draw: bool) -> Result<Value> {
         if b.p[0].hypot(b.p[2]) - b.s[0].hypot(b.s[2]) / 2. > 5.9 {
             continue;
         }
-        let (sin, cos) = b.r[1].to_radians().sin_cos();
-        for (k, blocked) in grid.iter_mut().enumerate() {
-            if *blocked {
+        mark(&mut grid, b.p[0], b.p[2], b.s[0], b.s[2], b.r[1], 0.35);
+    }
+    let mut props = vec![];
+    for o in nearby {
+        if o.id == id || o.id == core_id {
+            continue;
+        }
+        let mut affects = false;
+        for b in builder::parts(o)? {
+            let center = world_center(o, b);
+            let rel = rotate_y(
+                std::array::from_fn(|i| (center[i] - floor.position[i]) / floor.scale),
+                -floor.yaw,
+            );
+            let mut size = b.s.map(|x| x * o.scale / floor.scale);
+            let mut yaw = o.yaw - floor.yaw + b.r[1];
+            if b.r[0].abs() > 0.001 || b.r[2].abs() > 0.001 {
+                let mut envelope = [0.; 3];
+                for axis in 0..3 {
+                    let mut v = [0.; 3];
+                    v[axis] = size[axis];
+                    let projected = rotate_y(rotate_part(v, b.r), o.yaw - floor.yaw);
+                    for i in 0..3 {
+                        envelope[i] += projected[i].abs()
+                    }
+                }
+                size = envelope;
+                yaw = 0.;
+            }
+            if rel[1] - size[1] / 2. >= 2.24 || rel[1] + size[1] / 2. <= 0.341 {
                 continue;
             }
-            let [x, z] = point(k);
-            let (dx, dz) = (x - b.p[0], z - b.p[2]);
-            *blocked = (cos * dx - sin * dz).abs() < b.s[0] / 2. + 0.35
-                && (sin * dx + cos * dz).abs() < b.s[2] / 2. + 0.35;
-        }
-    }
-    let mut prev = vec![usize::MAX; W * W];
-    let mut q = VecDeque::new();
-    if !grid[start] {
-        q.push_back(start);
-        prev[start] = start;
-    }
-    while let Some(k) = q.pop_front() {
-        for j in [k - 1, k + 1, k - W, k + W] {
-            if !grid[j] && prev[j] == usize::MAX {
-                prev[j] = k;
-                q.push_back(j)
+            if mark(&mut grid, rel[0], rel[2], size[0], size[2], yaw, 0.35) {
+                affects = true;
+                if draw && boxes.len() < 512 {
+                    boxes.push(json!([rel[0], rel[2], size[0], size[2], yaw, "#c24d32"]))
+                }
             }
         }
+        if affects && props.len() < 16 {
+            props.push(&o.id)
+        }
     }
+    let (prev, cost) = paths(&grid, start);
     let mut rooms = vec![];
     for (i, x) in [-3.3, 3.3].into_iter().enumerate() {
         let mut k = cell(x, 0.);
         let ok = prev[k] != usize::MAX;
         let mut path = vec![];
-        let mut steps = 0;
+        let distance = cost[k];
         while ok && k != start {
             if draw {
                 path.push(point(k))
             }
             k = prev[k];
-            steps += 1
         }
         if draw && ok {
             path.push(point(start))
         }
-        let mut room = json!({"side":(["west","east"][i]),"use":names[i],"reachable":ok,"meters":if ok{Some(steps as f32*0.1*floor.scale)}else{None}});
+        let mut room = json!({"side":(["west","east"][i]),"use":names[i],"reachable":ok,"meters":if ok{Some(distance as f32*0.001*floor.scale)}else{None}});
         if draw {
             room["path"] = json!(path)
         }
@@ -213,6 +316,7 @@ pub fn inspect(p: &Project, id: &str, draw: bool) -> Result<Value> {
     }
     let mut out =
         json!({"floor":id,"stair":core_id,"rooms":rooms,"edges_m":edges,"revision":p.revision});
+    out["nearby_obstacles"] = json!(props);
     out["landing_open"] = json!(!grid[start]);
     if ground {
         let mut k = cell(0., 5.5);
@@ -222,7 +326,7 @@ pub fn inspect(p: &Project, id: &str, draw: bool) -> Result<Value> {
                 path.push(point(k));
                 k = prev[k]
             }
-            out["exit_m"] = json!(path.len() as f32 * 0.1 * floor.scale);
+            out["exit_m"] = json!(cost[cell(0., 5.5)] as f32 * 0.001 * floor.scale);
             if draw {
                 path.push(point(start));
                 out["exit_path"] = json!(path);
@@ -303,17 +407,7 @@ pub fn routes(p: &Project, base: &str) -> Result<Value> {
         return Err("Use tower ID such as study-0".into());
     }
     let ground = p.objects.get(&format!("{base}-0")).ok_or("Unknown tower")?;
-    let mut nearby = vec![];
-    let reach = ground.scale * 2.1 + 0.31;
-    for o in p.objects.values().filter(|o| o.heights.is_empty()) {
-        let (lo, hi) = bounds(o)?;
-        if [0, 2]
-            .iter()
-            .all(|&i| lo[i] <= ground.position[i] + reach && hi[i] >= ground.position[i] - reach)
-        {
-            nearby.push(o)
-        }
-    }
+    let nearby = neighbors(p, ground)?;
     let mut samples = 0;
     let mut obstruction = None;
     let mut floors = vec![];
@@ -334,7 +428,7 @@ pub fn routes(p: &Project, base: &str) -> Result<Value> {
         if !def.nodes.iter().any(|n| n.name() == "west-lintel") {
             break;
         }
-        let local = inspect(p, &id, false);
+        let local = inspect_near(p, &id, false, &nearby);
         let landing = local.as_ref().is_ok_and(|v| v["landing_open"] == true);
         let link = if level == 0 {
             local.as_ref().is_ok_and(|v| v["exit_m"].is_number())
@@ -376,4 +470,20 @@ pub fn routes(p: &Project, base: &str) -> Result<Value> {
     Ok(
         json!({"tower":base,"samples":samples,"obstruction":obstruction,"revision":p.revision,"rooms":floors.len()*2,"reachable":reachable,"first_break":first_break,"west_east_by_floor":floors}),
     )
+}
+
+#[test]
+fn diagonal_requires_both_neighbors() {
+    let mut grid = vec![true; W * W];
+    let start = cell(0., 0.);
+    let end = start + W + 1;
+    grid[start] = false;
+    grid[end] = false;
+    assert_eq!(paths(&grid, start).1[end], u32::MAX);
+    grid[start + 1] = false;
+    assert_eq!(paths(&grid, start).1[end], 200);
+    grid[start + W] = false;
+    assert_eq!(paths(&grid, start).1[end], 141);
+    grid[start + 1] = true;
+    assert_eq!(paths(&grid, start).1[end], 200);
 }
