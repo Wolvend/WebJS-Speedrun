@@ -3,8 +3,8 @@ const $=id=>document.getElementById(id);
 const stage=document.querySelector('.stage');
 const view=$('view');
 const scene=new THREE.Scene();
-scene.background=new THREE.Color('#596962');
-scene.fog=new THREE.FogExp2('#596962',0.011);
+scene.background=new THREE.Color('#97b2c4');
+scene.fog=new THREE.FogExp2('#97b2c4',0.016);
 const camera=new THREE.PerspectiveCamera(49,1,.1,900);
 const target=new THREE.Vector3(0,3,12);
 camera.position.set(-4.3,12.8,-19.5);
@@ -33,7 +33,7 @@ function navigating(){
 $('quality').onchange=()=>{
   quality=$('quality').value;
   localStorage.setItem('maker-quality',quality);
-  resolution();
+  lighting();resolution();invalidate();
 };
 view.addEventListener('pointermove',e=>{if(e.buttons)navigating();});
 view.addEventListener('wheel',navigating,{passive:true});
@@ -43,9 +43,25 @@ const groundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
 const pointer=new THREE.Vector2();
 const root=new THREE.Group();
 scene.add(root);
-scene.add(new THREE.HemisphereLight('#bbc9c9','#665b44',1.85));
-const key=new THREE.DirectionalLight('#ffecd1',2.05);
-key.position.set(-28,35,-16);scene.add(key);
+scene.add(new THREE.HemisphereLight('#c2dfff','#8d8090',1.38));
+const key=new THREE.DirectionalLight('#ffdaa3',3.65);
+key.target.position.set(0,2,13);
+key.position.set(-28,32,-2);
+scene.add(key,key.target);
+Object.assign(key.shadow.camera,{left:-34,right:34,top:34,bottom:-34,near:.5,far:105});
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.normalBias=.035;
+key.shadow.bias=-.00018;
+renderer.shadowMap.type=THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate=false;
+function lighting(){
+  key.castShadow=renderer.shadowMap.enabled=quality!=='eco';
+  const size=quality==='high'?2048:1024;
+  if(key.shadow.map){key.shadow.map.dispose();key.shadow.map=null;}
+  key.shadow.mapSize.set(size,size);
+  renderer.shadowMap.needsUpdate=true;
+}
+lighting();
 const grid=new THREE.GridHelper(600,600,'#52655b','#4d5750');
 grid.position.y=-.09;grid.material.transparent=true;grid.material.opacity=.34;
 scene.add(grid);
@@ -57,6 +73,78 @@ highlight.visible=false;
 scene.add(highlight);
 const geometries={box:new THREE.BoxGeometry(1,1,1),cylinder:new THREE.CylinderGeometry(.5,.5,1,12),sphere:new THREE.SphereGeometry(.5,12,8),cone:new THREE.ConeGeometry(.5,1,12),torus:new THREE.TorusGeometry(.39,.11,8,18)};
 const standard=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.76,metalness:.12});
+// Share the existing batches. Tag water and glazing once per instance.
+const reflection=new THREE.WebGLRenderTarget(1,1);
+const mirror=new THREE.PerspectiveCamera();
+const optics={
+  reflected:{value:reflection.texture},mirrorVP:{value:new THREE.Matrix4()},
+  waterY:{value:0},mirrorPass:{value:false},useMirror:{value:false}
+};
+standard.onBeforeCompile=shader=>{
+  Object.assign(shader.uniforms,optics);
+  const vary='varying vec3 worldPoint; varying float surface;\n';
+  shader.vertexShader=vary+'attribute float finish;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    worldPoint=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+    surface=finish;
+  `);
+  shader.fragmentShader=vary+`
+    uniform sampler2D reflected;
+    uniform mat4 mirrorVP;
+    uniform float waterY;
+    uniform bool mirrorPass,useMirror;
+  `+shader.fragmentShader.replace('#include <color_fragment>',`
+    #include <color_fragment>
+    if(mirrorPass && (surface<0. || worldPoint.y<waterY)) discard;
+    if(surface>0.) diffuseColor.rgb*=vec3(.35,.53,.72);
+  `).replace('#include <opaque_fragment>',`
+    if(surface>1.) outgoingLight+=vec3(1.55,.64,.19)*(surface-1.);
+    if(surface<0. && useMirror && abs(worldPoint.y-waterY)<.015){
+      vec4 clip=mirrorVP*vec4(worldPoint,1.);
+      vec2 uv=clip.xy/clip.w*.5+.5;
+      vec2 p=worldPoint.xz;
+      float wave=sin(p.y*19.+sin(p.x*3.))+sin(dot(p,vec2(3.,32.)))+.45*sin(p.y*57.-p.x*7.);
+      uv+=vec2(.0015,.004)*wave;
+      float grazing=1.-abs(normalize(cameraPosition-worldPoint).y);
+      vec3 sky=texture2D(reflected,clamp(uv,.002,.998)).rgb;
+      outgoingLight=mix(outgoingLight*.54,sky*vec3(.78,.92,1.),.34+.53*grazing)+.009*wave;
+    }
+    #include <opaque_fragment>
+  `);
+};
+function reflectCanal(){
+  optics.useMirror.value=false;
+  if(quality==='eco'){if(reflection.width>1)reflection.setSize(1,1);return;}
+  let height;
+  for(const mesh of meshes.values()){
+    if(mesh.userData.waterY!==undefined){height=mesh.userData.waterY;break;}
+  }
+  if(height===undefined || camera.position.y<=height)return;
+  const width=quality==='high'?768:384;
+  reflection.setSize(width,Math.max(1,Math.round(width/Math.max(.5,camera.aspect))));
+  mirror.copy(camera);
+  mirror.position.y=2*height-camera.position.y;
+  mirror.up.set(0,-1,0);
+  mirror.lookAt(target.x,2*height-target.y,target.z);
+  mirror.updateMatrixWorld();
+  optics.mirrorVP.value.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse);
+  optics.waterY.value=height;
+  const hidden=scene.children.filter(o=>o.visible && o!==root && !o.isLight && o!==key.target);
+  const previous=renderer.getRenderTarget();
+  try{
+    for(const o of hidden)o.visible=false;
+    optics.mirrorPass.value=true;
+    optics.reflected.value=null;
+    renderer.setRenderTarget(reflection);
+    renderer.render(scene,mirror);
+    optics.useMirror.value=true;
+  }finally{
+    renderer.setRenderTarget(previous);
+    optics.reflected.value=reflection.texture;
+    optics.mirrorPass.value=false;
+    for(const o of hidden)o.visible=true;
+  }
+}
 const matrices=new THREE.Object3D();
 const yawAxis=new THREE.Vector3(0,1,0);
 const euler=new THREE.Euler();
@@ -88,6 +176,7 @@ let ready=false,pendingEdits=0,polling=false;
 function msg(s){$('status').textContent=s;}
 function render(){
   camera.lookAt(target);
+  if(!scene.overrideMaterial)reflectCanal();
   renderer.render(scene,camera);
   positionHandles();
 }
@@ -109,11 +198,14 @@ function applyBatch(key,batch){
   if(meshes.get(key)?.userData.signature===batch.signature)return;
   dropBatch(key);
   const mesh=buildMesh(batch,standard);
+  mesh.castShadow=mesh.receiveShadow=true;
   root.add(mesh);meshes.set(key,mesh);
 }
 function buildMesh(batch,material){
 
   const mesh=new THREE.InstancedMesh(geometries[batch.shape],material,batch.instances.length);
+  const finish=material===standard?new Float32Array(mesh.count):null;
+  let waterY;
   const ids=[];
   const color=new THREE.Color();
   batch.instances.forEach((o,i)=>{
@@ -125,15 +217,28 @@ function buildMesh(batch,material){
     matrices.quaternion.premultiply(yawQ);
     matrices.updateMatrix();
     mesh.setMatrixAt(i,matrices.matrix);mesh.setColorAt(i,color.set(o.color));
+    if(finish){
+      const type=objects[o.id]?.prefab;
+      if(type==='water-plane' && !o.r[0] && !o.r[2]){
+        finish[i]=-1;waterY=o.p[1]+o.s[1]/2;
+      }else if(type==='apartment-stack' && o.color==='#5e8a9a'){
+        const n=Math.sin(o.p[0]*12.99+o.p[1]*78.23+o.p[2]*41.7)*43758.54;
+        finish[i]=.5+Math.max(0,n-Math.floor(n)-.7)*5;
+      }else if(o.color==='#ffc478')finish[i]=1.6;
+    }
     ids.push(o.id);
   });
-  mesh.userData={signature:batch.signature,ids,instances:batch.instances};
+  if(finish){
+    mesh.geometry=mesh.geometry.clone();
+    mesh.geometry.setAttribute('finish',new THREE.InstancedBufferAttribute(finish,1));
+  }
+  mesh.userData={waterY,signature:batch.signature,ids,instances:batch.instances};
   mesh.computeBoundingSphere();
   return mesh;
 }
 function dropBatch(key){
   const m=meshes.get(key);
-  if(m){m.removeFromParent();m.dispose();meshes.delete(key);}
+  if(m){m.removeFromParent();m.geometry.dispose();m.dispose();meshes.delete(key);}
 }
 function rebuild(w){
   revision=w.revision;objects=w.objects;stats=w.stats;
@@ -150,6 +255,7 @@ function diff(w){
   refresh(w);
 }
 function refresh(w){
+  renderer.shadowMap.needsUpdate=true;
   for(const id of selection)if(!Object.hasOwn(objects,id))selection.delete(id);
   selected=[...selection].at(-1)??null;
   renderRecipes(w.recipes??[]);
