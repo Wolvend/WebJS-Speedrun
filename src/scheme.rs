@@ -6,6 +6,8 @@ pub struct Scheme {
     id: String,
     kind: String,
     floors: usize,
+    #[serde(default)]
+    spiral: bool,
     bays: usize,
     #[serde(default)]
     seed: u32,
@@ -68,13 +70,141 @@ pub fn models() -> Vec<Prefab> {
         })
         .collect()
 }
-fn module(p: &mut Project, key: &str, role: &str) -> Result<()> {
+fn spiral(p: &mut Project, key: &str, base: bool, top: bool) -> Result<()> {
+    if p.models.contains_key(key) {
+        return Err("Choose a fresh spiral name".into());
+    }
+    let mut nodes = vec![];
+    let steel = "#354856";
+    let brass = "#e4a555";
+    let stone = "#ded2ba";
+    let mut add = |shape: &str, pos, size, r, c: &str| {
+        nodes.push(builder::Node::free(
+            format!("p{}", nodes.len()),
+            shape.into(),
+            size,
+            pos,
+            r,
+            c.into(),
+            0,
+        ))
+    };
+    // The landing runs along the west edge of the enclosure.
+    if base {
+        add("box", [0., 0.09, 0.], [4., 0.18, 4.], [0.; 3], stone)
+    } else {
+        add("box", [-1.55, 0.09, 0.], [0.90, 0.18, 4.], [0.; 3], stone)
+    }
+    for s in [-1., 1.] {
+        add("box", [0., 1.6, s * 1.94], [4., 3.2, 0.12], [0.; 3], stone);
+        add(
+            "box",
+            [-1.94, 1.6, s * 1.28],
+            [0.12, 3.2, 1.2],
+            [0.; 3],
+            steel,
+        );
+        if !base {
+            add(
+                "box",
+                [-1.13, 1.18, s * 1.25],
+                [0.065, 0.065, 1.22],
+                [0.; 3],
+                brass,
+            );
+            for d in [0.67, 1.76] {
+                add(
+                    "box",
+                    [-1.13, 0.68, s * d],
+                    [0.05, 1., 0.05],
+                    [0.; 3],
+                    steel,
+                )
+            }
+        }
+    }
+    add(
+        "pane",
+        [1.94, 1.6, 0.],
+        [0.12, 3.2, 3.76],
+        [0.; 3],
+        "#88aacc",
+    );
+    add(
+        "cylinder",
+        [0.34, 1.6, 0.],
+        [0.31, 3.2, 0.31],
+        [0.; 3],
+        steel,
+    );
+    if top {
+        add("box", [0., 3.14, 0.], [4., 0.12, 4.], [0.; 3], stone)
+    } else {
+        if base {
+            add(
+                "tread",
+                [-0.47, 0.125, 0.],
+                [0.514, 0.11, 1.32],
+                [0., -90., 0.],
+                stone,
+            )
+        }
+        for i in 1..=18 {
+            let a = -90. + i as f32 * 20.;
+            let y = 0.18 + i as f32 * 3.2 / 18.;
+            let radial = |angle: f32, r: f32, h: f32| {
+                let [x, _, z] = rotate_y([0., 0., r], angle);
+                [0.34 + x, h, z]
+            };
+            add(
+                "tread",
+                radial(a, 0.81, y - 0.055),
+                [0.514, 0.11, 1.32],
+                [0., a, 0.],
+                if i % 2 == 0 { "#a5653d" } else { "#b8794d" },
+            );
+            if i < 18 {
+                add(
+                    "cylinder",
+                    radial(a, 1.42, y + 0.47),
+                    [0.04, 0.96, 0.04],
+                    [0.; 3],
+                    steel,
+                );
+                if i < 17 {
+                    let run = 2. * 1.42 * (10f32.to_radians()).sin();
+                    let rise = 3.2 / 18.;
+                    add(
+                        "box",
+                        radial(
+                            a + 10.,
+                            1.42 * (10f32.to_radians()).cos(),
+                            y + 0.95 + rise / 2.,
+                        ),
+                        [run.hypot(rise) + 0.018, 0.065, 0.065],
+                        [0., a + 10., (rise / run).atan().to_degrees()],
+                        brass,
+                    );
+                }
+            }
+        }
+    }
+    builder::define(p, key.into(), builder::Definition { version: 1, nodes })
+}
+
+fn module(p: &mut Project, key: &str, role: &str, width: f32, depth: f32) -> Result<()> {
     if p.models.contains_key(key) {
         return Err("Choose a fresh building name".into());
     }
     let mut nodes = vec![];
     let wall = "#d9cfbb";
-    let wood = "#966345";
+    let wood = if width > 5. {
+        "#855d49"
+    } else if width > 4.4 {
+        "#b58e67"
+    } else {
+        "#665749"
+    };
     let steel = "#374654";
     let accent = "#4e8787";
     let mut add = |shape: &str, pos, size, c: &str| {
@@ -89,65 +219,164 @@ fn module(p: &mut Project, key: &str, role: &str) -> Result<()> {
         ))
     };
     if role == "hall" {
-        add("box", [0., 0.09, 0.], [4., 0.18, 2.4], wall);
-        add("box", [0., 3.14, 0.], [4., 0.12, 2.4], wall);
-        add("box", [0., 1.63, -1.14], [4., 2.9, 0.12], wall);
-        add("box", [0., 1.12, -1.03], [4., 0.07, 0.08], wood);
-        add("box", [0., 0.26, -1.06], [4., 0.16, 0.04], steel);
-        add("box", [0., 0.19, 0.], [4., 0.02, 1.36], accent);
+        add("box", [0., 0.09, 0.], [width, 0.18, 2.4], wall);
+        add("box", [0., 3.14, 0.], [width, 0.12, 2.4], wall);
+        add("box", [0., 1.63, -1.14], [width, 2.9, 0.12], wall);
+        add("box", [0., 1.12, -1.03], [width, 0.07, 0.08], wood);
+        add("box", [0., 0.26, -1.06], [width, 0.16, 0.04], steel);
+        add("box", [0., 0.19, 0.], [width, 0.02, 1.36], accent);
         add("box", [0., 3.05, 0.], [1.6, 0.06, 0.28], "#ffc478");
     } else {
-        add("box", [0., 0.09, 0.], [4., 0.18, 4.], wall);
-        add("box", [0., 3.14, 0.], [4., 0.12, 4.], wall);
+        add("box", [0., 0.09, 0.], [width, 0.18, depth], wall);
+        add("box", [0., 3.14, 0.], [width, 0.12, depth], wall);
         for s in [-1., 1.] {
-            add("box", [1.94 * s, 1.63, 0.], [0.12, 2.9, 4.], wall);
-            add("box", [1.23 * s, 1.63, -1.94], [1.30, 2.9, 0.12], wall);
-            add("box", [0.61 * s, 1.34, -1.94], [0.07, 2.32, 0.16], wood);
-            add("box", [1.3 * s, 1.63, 1.94], [1.16, 2.9, 0.12], wood);
+            add(
+                "box",
+                [(width / 2. - 0.06) * s, 1.63, 0.],
+                [0.12, 2.9, depth],
+                wall,
+            );
+            add(
+                "box",
+                [(width / 4. + 0.23) * s, 1.63, -(depth / 2. - 0.06)],
+                [width / 2. - 0.70, 2.9, 0.12],
+                wall,
+            );
+            add(
+                "box",
+                [0.61 * s, 1.34, -(depth / 2. - 0.06)],
+                [0.07, 2.32, 0.16],
+                wood,
+            );
+            add(
+                "box",
+                [(width / 4. + 0.30) * s, 1.63, (depth / 2. - 0.06)],
+                [width / 2. - 0.84, 2.9, 0.12],
+                wood,
+            );
         }
-        add("box", [0., 2.79, -1.94], [1.16, 0.58, 0.12], wood);
-        add("box", [0., 2.79, 1.94], [1.44, 0.58, 0.12], wood);
+        add(
+            "box",
+            [0., 2.79, -(depth / 2. - 0.06)],
+            [1.16, 0.58, 0.12],
+            wood,
+        );
+        add(
+            "box",
+            [0., 2.79, (depth / 2. - 0.06)],
+            [1.44, 0.58, 0.12],
+            wood,
+        );
         if role != "lobby" {
-            add("pane", [0., 1.34, 1.94], [1.44, 2.32, 0.05], "#558091")
+            add(
+                "pane",
+                [0., 1.34, (depth / 2. - 0.06)],
+                [1.44, 2.32, 0.05],
+                "#558091",
+            )
         }
         add("box", [0., 3.04, 0.], [1.15, 0.08, 0.24], "#ffc478");
+        if role != "lobby" {
+            add(
+                "box",
+                [0., 0.34, depth / 2. + 0.12],
+                [1.84, 0.12, 0.39],
+                steel,
+            );
+            add(
+                "box",
+                [0., 2.64, depth / 2. + 0.22],
+                [2.05, 0.1, 0.55],
+                wood,
+            );
+            for x in [-0.71, 0.71] {
+                add(
+                    "box",
+                    [x, 1.45, depth / 2. + 0.02],
+                    [0.07, 2.34, 0.14],
+                    steel,
+                );
+            }
+            add(
+                "box",
+                [0., 1.15, depth / 2. + 0.04],
+                [1.42, 0.045, 0.08],
+                steel,
+            );
+        }
+        let dx = (width - 4.) / 2.;
         match role {
             "bedroom" => {
-                add("box", [0.8, 0.39, 0.45], [2.05, 0.42, 1.48], wood);
-                add("cushion", [0.8, 0.71, 0.45], [2.08, 0.24, 1.5], wall);
-                add("cushion", [0.52, 0.88, 0.45], [1.51, 0.15, 1.5], accent);
+                add("box", [0.8 + dx, 0.39, 0.45], [2.05, 0.42, 1.48], wood);
+                add("cushion", [0.8 + dx, 0.71, 0.45], [2.08, 0.24, 1.5], wall);
+                add(
+                    "cushion",
+                    [0.52 + dx, 0.88, 0.45],
+                    [1.51, 0.15, 1.5],
+                    accent,
+                );
                 for z in [0.09, 0.81] {
-                    add("cushion", [1.54, 0.94, z], [0.45, 0.22, 0.65], wall)
+                    add("cushion", [1.54 + dx, 0.94, z], [0.45, 0.22, 0.65], wall)
                 }
-                add("box", [-1.53, 1.31, -0.88], [0.68, 2.26, 1.36], wood);
+                add("box", [-1.53 - dx, 1.31, -0.88], [0.68, 2.26, 1.36], wood);
             }
             "living" => {
                 add("woven", [0., 0.195, 0.16], [2.83, 0.03, 2.36], wood);
-                add("cushion", [1.32, 0.47, 0.22], [0.95, 0.52, 2.38], accent);
-                add("cushion", [1.7, 1., 0.22], [0.29, 0.74, 2.38], accent);
+                add(
+                    "cushion",
+                    [1.32 + dx, 0.47, 0.22],
+                    [0.95, 0.52, 2.38],
+                    accent,
+                );
+                add("cushion", [1.7 + dx, 1., 0.22], [0.29, 0.74, 2.38], accent);
                 for z in [-0.71, 1.15] {
-                    add("cushion", [1.24, 0.93, z], [0.46, 0.42, 0.38], wall)
+                    add("cushion", [1.24 + dx, 0.93, z], [0.46, 0.42, 0.38], wall)
                 }
-                add("box", [-1.83, 1.45, 0.22], [0.08, 0.92, 1.65], "#364e69");
-                add("box", [-1.65, 0.44, 0.22], [0.46, 0.52, 1.88], wood);
+                add(
+                    "box",
+                    [-1.83 - dx, 1.45, 0.22],
+                    [0.08, 0.92, 1.65],
+                    "#364e69",
+                );
+                add("box", [-1.65 - dx, 0.44, 0.22], [0.46, 0.52, 1.88], wood);
                 add("cylinder", [0., 0.46, 0.3], [0.76, 0.5, 0.76], wood);
             }
             "office" | "lobby" => {
-                add("box", [1.35, 0.56, 0.25], [0.86, 0.76, 1.87], wood);
-                add("box", [1.52, 1.24, 0.25], [0.1, 0.6, 0.94], steel);
-                add("cushion", [0.72, 0.44, 0.25], [0.48, 0.52, 0.48], accent);
-                add("cylinder", [-1.39, 0.44, 1.22], [0.47, 0.52, 0.47], wood);
-                add("fronds", [-1.39, 1.27, 1.22], [0.84, 1.2, 0.84], accent);
+                add("box", [1.35 + dx, 0.56, 0.25], [0.86, 0.76, 1.87], wood);
+                add("box", [1.52 + dx, 1.24, 0.25], [0.1, 0.6, 0.94], steel);
+                add(
+                    "cushion",
+                    [0.72 + dx, 0.44, 0.25],
+                    [0.48, 0.52, 0.48],
+                    accent,
+                );
+                add(
+                    "cylinder",
+                    [-1.39 - dx, 0.44, 1.22],
+                    [0.47, 0.52, 0.47],
+                    wood,
+                );
+                add(
+                    "fronds",
+                    [-1.39 - dx, 1.27, 1.22],
+                    [0.84, 1.2, 0.84],
+                    accent,
+                );
             }
             _ => {
                 for side in [-1., 1.] {
-                    add("box", [1.78 * side, 1.26, 0.], [0.19, 2.16, 3.25], steel);
+                    add(
+                        "box",
+                        [(1.78 + dx) * side, 1.26, 0.],
+                        [0.19, 2.16, 3.25],
+                        steel,
+                    );
                     for h in 0..4 {
                         let y = 0.42 + 0.48 * h as f32;
-                        add("box", [1.53 * side, y, 0.], [0.55, 0.08, 3.25], wood);
+                        add("box", [(1.53 + dx) * side, y, 0.], [0.55, 0.08, 3.25], wood);
                         add(
                             if role == "shop" { "spines" } else { "box" },
-                            [1.52 * side, y + 0.19, 0.],
+                            [(1.52 + dx) * side, y + 0.19, 0.],
                             [0.42, 0.3, 2.96],
                             wall,
                         );
@@ -194,45 +423,89 @@ impl Scheme {
             })
             .collect())
     }
+    // Stack the structure by column. The most demanding use sets its minimum span.
+    fn dimensions(&self, rows: &[Vec<&str>]) -> Vec<[f32; 2]> {
+        (0..self.bays)
+            .map(|c| {
+                let span = rows
+                    .iter()
+                    .map(|r| match r[c] {
+                        "lobby" => 5.8f32,
+                        "living" => 5.2,
+                        "shop" => 4.6,
+                        "office" => 4.4,
+                        _ => 4.,
+                    })
+                    .fold(4.0, f32::max);
+                let v = loft::mix(self.seed ^ c as u32);
+                [
+                    span + 0.2 * (v % 3) as f32,
+                    4. + 0.4 * ((v >> 8) % 5) as f32,
+                ]
+            })
+            .collect()
+    }
     pub fn inspect(&self) -> Result<Value> {
         let rooms = self.schedule()?;
-        let gross = self.bays as f32 * 25.6 + 32.;
+        let dims = self.dimensions(&rooms);
+        let gross = 32. + dims.iter().map(|[w, d]| w * (d + 2.4)).sum::<f32>();
+        let clear: Vec<_> = dims.iter().map(|[w, d]| (w - 0.24) * (d - 0.24)).collect();
         Ok(
-            json!({"west":"elevator","east":"enclosed stairs","hall_width_m":2.4,"room_clear_m2":14.1376,"bay_m":[4,4],"floor_height_m":3.2,"gross_plate_m2":gross,"gross_plate_ft2":gross as f32*10.76391,"floors_bottom_up":rooms}),
+            json!({"west":"elevator","east":if self.spiral{"spiral"}else{"return stairs"},"hall_width_m":2.4,"room_clear_m2":clear,"bays_m":dims,"floor_height_m":3.2,"gross_plate_m2":gross,"gross_plate_ft2":gross*10.76391,"floors_bottom_up":rooms}),
         )
     }
     pub fn build(self, p: &mut Project) -> Result<()> {
         let schedule = self.schedule()?;
+        let dims = self.dimensions(&schedule);
         let mut modules = std::collections::BTreeSet::new();
         for (f, row) in schedule.iter().enumerate() {
             let position = |x, z| {
                 let offset = rotate_y([x, f as f32 * 3.2, z], self.yaw);
                 std::array::from_fn(|i| self.position[i] + offset[i])
             };
+            let mut cursor = -2.;
             for (c, role) in row.iter().enumerate() {
+                let [width, depth] = dims[c];
                 for (kind, name, z) in [
-                    (*role, format!("{}-{f}-{c}", self.id), 0.),
+                    (*role, format!("{}-{f}-{c}", self.id), depth / 2. - 2.),
                     ("hall", format!("{}-hall-{f}-{c}", self.id), -3.2),
                 ] {
-                    let key = format!("{}-{kind}", self.id);
+                    let key = format!("{}-{kind}-{c}", self.id);
                     if modules.insert(key.clone()) {
-                        module(p, &key, kind)?
+                        module(p, &key, kind, width, depth)?
                     }
-                    let mut o = Object::new(&name, &key, position(c as f32 * 4., z));
+                    let mut o = Object::new(&name, &key, position(cursor + width / 2., z));
                     o.yaw = self.yaw;
                     insert(&mut p.objects, o)?;
                 }
+                cursor += width;
+            }
+            let spiral_key = format!(
+                "{}-helix-{}",
+                self.id,
+                if f == 0 {
+                    0
+                } else if f + 1 == self.floors {
+                    2
+                } else {
+                    1
+                }
+            );
+            if self.spiral && modules.insert(spiral_key.clone()) {
+                spiral(p, &spiral_key, f == 0, f + 1 == self.floors)?
             }
             let mut stair = Object::new(
                 &format!("{}-stair-{f}", self.id),
-                if f == 0 {
+                if self.spiral {
+                    &spiral_key
+                } else if f == 0 {
                     "core-base"
                 } else if f + 1 == self.floors {
                     "core-landing"
                 } else {
                     "core-flight"
                 },
-                position(self.bays as f32 * 4., -3.2),
+                position(cursor + 2., -3.2),
             );
             stair.yaw = self.yaw;
             insert(&mut p.objects, stair)?;
@@ -315,10 +588,11 @@ pub fn call(p: &mut Project, id: &str, floor: usize) -> Result<()> {
 fn floors_match() {
     for kind in ["hotel", "apartment", "office", "retail", "mixed"] {
         let mut p = Project::empty();
-        let r: Scheme =
-            serde_json::from_value(json!({"kind":kind,"id":"wing","bays":5,"floors":4,"yaw":41}))
-                .unwrap();
-        assert_eq!(r.inspect().unwrap()["gross_plate_m2"], 160.0);
+        let r: Scheme = serde_json::from_value(
+            json!({"kind":kind,"id":"wing","bays":5,"floors":4,"yaw":41,"spiral":kind=="hotel"}),
+        )
+        .unwrap();
+        assert!(r.inspect().unwrap()["gross_plate_m2"].as_f64().unwrap() > 160.);
         r.build(&mut p).unwrap();
         call(&mut p, "wing", 3).unwrap();
         assert_eq!(

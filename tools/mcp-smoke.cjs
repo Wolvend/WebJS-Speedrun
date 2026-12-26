@@ -58,9 +58,11 @@ async function run(){
       }
     }
     console.log('Loft',estimate,'median MCP dry runs in ms (ribbon,loft)',samples.map(a=>a.sort((a,b)=>a-b)[10]));
-    const scheme={id:'hotel',kind:'hotel',floors:4,bays:5,seed:42};
+    const scheme={id:'hotel',kind:'hotel',floors:4,bays:5,seed:42,spiral:true};
     const wingSchedule=data(await rpc('maker_inspect',{scheme}));
-    assert.equal(wingSchedule.gross_plate_m2,160);
+    assert.ok(wingSchedule.gross_plate_m2>160);
+    assert.equal(wingSchedule.east,'spiral');
+    assert.ok(new Set(wingSchedule.room_clear_m2).size>1);
     assert.equal(wingSchedule.floors_bottom_up.length,4);
     const lift=await rpc('maker_edit',{base_revision:0,dry_run:true,ops:[{op:'scheme',...scheme},{op:'lift',id:'hotel',floor:2}]});
     assert.equal(lift.isError,false,JSON.stringify(lift).slice(0,250));

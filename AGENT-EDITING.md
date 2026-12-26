@@ -123,8 +123,11 @@ For modular housing, preview
 with maker_inspect. Add `"op":"scheme"` to the inner object to build it.
 Kinds include apartment, hotel, mixed, retail and office. Choose 2..24
 levels and 3..16 bays. A single-loaded hall runs along local minus Z.
-The first room center is position. Each room has a 4 m square footprint,
-a rear opening and a 3.2 m floor pitch. Gross area includes both end
+The origin is 2 m inside the west and rear edges of the room strip.
+Columns align vertically. Width follows the largest use in each stack
+and depth varies by seed. Read `bays_m` and `room_clear_m2` in column
+order for dimensions and clear floor areas. Use `"spiral":true` for a
+spiral instead of return flights. Each level has a 3.2 m floor pitch. Gross area includes both end
 cores. `{"op":"lift","id":"wing","floor":2}` relocates the car and
 opens the destination landing instantly. Floor numbers start at zero.
 These schematic rooms use separate modules from fitted lofts.

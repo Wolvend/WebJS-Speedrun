@@ -86,6 +86,12 @@ geometries.cushion=new THREE.BoxGeometry(1,1,1,5,5,5);
     position.setXYZ(i,inner.x,inner.y,inner.z);
   }
 }
+geometries.tread=new THREE.BoxGeometry(1,1,1);
+{
+ const p=geometries.tread.attributes.position;
+ for(let i=0;i<p.count;i++)p.setX(i,p.getX(i)*(.1+.9*(p.getZ(i)+.5)));
+ geometries.tread.computeVertexNormals();
+}
 geometries.woven=geometries.pane=geometries.spines=geometries.box;
 const loftGlass=new THREE.MeshBasicMaterial({transparent:true,opacity:.21,depthWrite:false});
 {
@@ -1029,7 +1035,7 @@ async function command(text){
   if(verb==='frame')return frame();
   if(verb==='scheme'){
     const [kind='mixed',id=unique('wing'),floors='4',bays='5']=args;
-    await change([{op:'scheme',kind,id,floors:Number(floors),bays:Number(bays),seed:42,position:[target.x,0,target.z]}]);
+    await change([{op:'scheme',kind,id,spiral:args[4]==='spiral',floors:Number(floors),bays:Number(bays),seed:42,position:[target.x,0,target.z]}]);
     select(id+'-car');return;
   }
   if(verb==='lift')return change([{op:'lift',id:args[0],floor:Number(args[1])}]);

@@ -14,12 +14,12 @@ await speedrunMaker.apply([...context,{op:'loft',id:'demo',seed:42,density:.32,t
 for(const phase of ["before","after"]){if(phase==="after")await p.evaluate(()=>speedrunMaker.apply([{op:"arrange",id:"demo-0-0",seed:42,lifestyle:"cinema"}]));for(const s of [-1,1]){
 const data=await p.evaluate(s=>speedrunMaker.capturePair(720,480,{eye:s<0?[-4.05,2.7,3.58]:[5.68,3.02,-3.85],target:s<0?[-4,0.88,-1.38]:[4.14,.72,.47],far:20}).color,s);fs.writeFileSync('artifacts/'+'seed42-'+phase+s+'.png',Buffer.from(data,'base64'))}
 }
-await p.evaluate(()=>speedrunMaker.apply([{op:"scheme",id:"wing",kind:"mixed",floors:4,bays:5,position:[-8,0,-35],seed:42},{op:"lift",id:"wing",floor:1}]));
+await p.evaluate(()=>speedrunMaker.apply([{op:"scheme",id:"wing",kind:"mixed",spiral:true,floors:4,bays:5,position:[-8,0,-35],seed:42},{op:"lift",id:"wing",floor:1}]));
 for(const [name,eye,target] of [
  ['hall',[-8.8,4.86,-38.2],[5,4.7,-38.2]],
- ['stairs',[10.5,1.72,-36.7],[11.95,1.42,-38.92]],
+ ['stairs',[16.11,1.83,-36.6],[18.04,1.71,-38.38]],
  ['lift',[-7.6,4.9,-38.3],[-12.1,4.6,-38.2]],
- ['wing',[11,10,-23.4],[1,5,-35]]
+ ['wing',[14,9,-22.85],[4.4,5,-35]]
 ]){
  const data=await p.evaluate(({eye,target})=>speedrunMaker.capturePair(720,480,{eye,target,far:90}).color,{eye,target});
  fs.writeFileSync('artifacts/'+name+'.png',Buffer.from(data,'base64'));

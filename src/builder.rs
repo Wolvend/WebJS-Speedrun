@@ -135,7 +135,7 @@ pub(super) fn resolve(def: &Definition, overrides: &Overrides, level: u8) -> Res
             || frames.contains_key(n.id.as_str())
             || !matches!(n.shape.as_bytes(), [b'd',b'e',b'c',b'k',b'r'|b's',b'0'..=b'8']) && !matches!(
                 n.shape.as_str(),
-                "box" | "sphere" | "cylinder" | "cone" | "torus" | "cushion" | "fronds" | "woven" | "pane" | "spines"
+                "box" | "sphere" | "cylinder" | "cone" | "torus" | "cushion" | "fronds" | "woven" | "pane" | "spines" | "tread"
             )
             || !valid_color(&n.color)
             || n.detail > 4
