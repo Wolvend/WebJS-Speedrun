@@ -17,6 +17,8 @@ mod props;
 mod architecture;
 mod people;
 mod world;
+mod settlement;
+mod garden;
 mod neighborhood;
 use compiler::compile;
 
@@ -41,6 +43,7 @@ fn catalog() -> &'static [Prefab] {
         models.extend(district::models());
         for model in &mut models {props::refine(model);architecture::refine(model);people::refine(model);}
         models.extend(neighborhood::models());
+        models.extend(garden::models());
         models.push(world::terrain());
         models
     })
@@ -60,13 +63,14 @@ struct Object {
     #[serde(default)] yaw: f32,
     #[serde(default = "unit")] scale: f32,
     #[serde(default)] color: Option<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] routes:Vec<Vec<[f32;2]>>,
     #[serde(default,skip_serializing_if="std::ops::Not::not")] village:bool,
     #[serde(default,skip_serializing_if="Option::is_none")] streets:Option<usize>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] heights:Vec<f32>,
 }
 impl Object {
     fn new(id: &str, name: &str, position: V) -> Self {
-        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None, village:false, streets:None, heights:vec![] }
+        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None, routes:vec![], village:false, streets:None, heights:vec![] }
     }
 }
 
@@ -176,6 +180,7 @@ fn validate_objects(objects:&Objects)->Result<usize> {
         if !valid_id(key)||key!=&o.id {return Err("IDs must be unique, short, and alphanumeric with - or _".into());}
         if !o.position.iter().all(|x|range(*x,-32768.,32768.)) || !range(o.yaw,-36000.,36000.) || !range(o.scale,0.02,100.) {return Err(format!("Invalid transform for {key}"));}
         if o.color.as_deref().is_some_and(|s|!valid_color(s)){return Err(format!("Invalid hex color for {key}"));}
+        if !o.routes.is_empty() && (!o.village||o.streets.is_none()||o.routes.len()>8||o.routes.iter().any(|l|!(2..=65).contains(&l.len())||l.iter().flatten().any(|v|!range(*v,0.,1.)))){return Err("Invalid street routes".into());}
         if o.streets.is_some_and(|n|o.heights.is_empty()||!(1..=48).contains(&n)){return Err("Invalid street grid".into());}
         if !o.heights.is_empty(){
             if o.prefab!="terrain-patch"||o.heights.len()!=1089||o.heights.iter().any(|h|!range(*h,-65536.,65536.)){return Err("Invalid terrain patch".into());}
@@ -695,7 +700,7 @@ mod tests{
     use super::*;
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
-        assert_eq!(catalog().len(),110);
+        assert_eq!(catalog().len(),113);
         for (id,kit) in library::kits(){
             assert!(!kit.members.is_empty());
             let mut project=Project::empty();

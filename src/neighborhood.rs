@@ -237,6 +237,74 @@ fn planter(m: &mut Prefab, [x, y, z]: V, width: f32, color: &str) {
     }
 }
 
+fn shutters(m: &mut Prefab, face: Face, [window_w, h]: [f32; 2], color: &str) {
+    for side in [-1., 1.] {
+        let leaf = Face {
+            origin: face.point([side * (window_w * 0.5 + 0.265), 0., -0.10]),
+            yaw: face.yaw + side * 13.,
+        };
+        leaf.slab(m, [0.; 3], [0.37, h + 0.045, 0.079], 0., 0., color);
+        for y in [-h * 0.32, h * 0.31] {
+            leaf.slab(m, [0., y, -0.05], [0.38, 0.075, 0.038], 0., 0., "#777363");
+        }
+    }
+}
+
+fn vine(m: &mut Prefab, face: Face) {
+    face.slab(
+        m,
+        [0.08, 0.82, -0.052],
+        [0.058, 1.69, 0.09],
+        0.,
+        -11.,
+        "#6d6248",
+    );
+    for (x, y, w, h, color) in [
+        (-0.08, 0.44, 0.31, 0.43, "#465e44"),
+        (0.12, 0.75, 0.35, 0.45, "#637950"),
+        (0.08, 1.10, 0.44, 0.50, "#49674c"),
+        (0.35, 1.41, 0.40, 0.43, "#658054"),
+        (0.18, 1.67, 0.41, 0.46, "#54714e"),
+        (0.45, 1.85, 0.34, 0.30, "#72875a"),
+    ] {
+        primitive(
+            m,
+            "sphere",
+            face.point([x, y, -0.14]),
+            [w, h, 0.22],
+            [0., face.yaw, -18.],
+            color,
+        );
+    }
+}
+
+fn downspout(m: &mut Prefab, face: Face, height: f32) {
+    face.slab(
+        m,
+        [0., height - 0.13, -0.21],
+        [0.20, 0.26, 0.24],
+        0.,
+        0.,
+        "#776e59",
+    );
+    face.slab(
+        m,
+        [0., (height + 0.18) * 0.5, -0.19],
+        [0.093, height - 0.24, 0.10],
+        0.,
+        0.,
+        "#625d50",
+    );
+    face.slab(
+        m,
+        [0., 0.22, -0.266],
+        [0.105, 0.31, 0.11],
+        -33.,
+        0.,
+        "#625d50",
+    );
+}
+
 fn cottage() -> Prefab {
     let mut m = prefab("village-cottage", "Village cottage");
     panel(&mut m, [0., 0.169, 0.], [5.39, 0.338, 5.72], LIMESTONE);
@@ -305,6 +373,42 @@ fn cottage() -> Prefab {
     }
     for x in [-2.34, 2.34] {
         panel(&mut m, [x, 1.62, 2.84], [0.105, 3.17, 0.12], INK);
+    }
+    for (origin, yaw) in [
+        ([1.09, 1.75, -2.77], 0.),
+        ([2.6, 1.73, -0.89], -90.),
+        ([-2.6, 1.67, 1.22], 90.),
+    ] {
+        shutters(&mut m, Face { origin, yaw }, [0.89, 1.02], "#59716a");
+    }
+    for side in [-1., 1.] {
+        panel(
+            &mut m,
+            [side * 2.877, 3.125, 0.],
+            [0.156, 0.129, 6.16],
+            "#766455",
+        );
+        panel(
+            &mut m,
+            [side * 2.855, 3.052, 0.],
+            [0.109, 0.062, 6.12],
+            "#9a8b71",
+        );
+        for z in [-2.35, -0.76, 0.81, 2.36] {
+            panel(
+                &mut m,
+                [side * 2.71, 3.114, z],
+                [0.29, 0.145, 0.10],
+                "#69564b",
+            );
+        }
+    }
+    for x in [1.36, 1.66] {
+        cylinder(&mut m, [x, 5.163, 1.36], [0.254, 0.063, 0.254], TERRACOTTA);
+        cylinder(&mut m, [x, 5.197, 1.36], [0.139, 0.008, 0.139], "#493731");
+    }
+    for z in [-1.1, 1.44] {
+        panel(&mut m, [-2.726, 0.41, z], [0.21, 0.083, 0.33], "#8c826a");
     }
     m
 }
@@ -482,6 +586,52 @@ fn courtyard() -> Prefab {
                 MORTAR,
             );
         }
+        shutters(
+            &mut m,
+            Face::front([side * 3.39, 1.7, -4.32]),
+            [1.11, 1.32],
+            "#697763",
+        );
+        panel(
+            &mut m,
+            [side * 4.89, 2.994, -1.35],
+            [0.14, 0.134, 6.22],
+            "#8b765e",
+        );
+        panel(
+            &mut m,
+            [side * 1.895, 2.994, -1.35],
+            [0.14, 0.134, 6.22],
+            "#8b765e",
+        );
+        downspout(
+            &mut m,
+            Face {
+                origin: [side * 2.04, 0.146, -3.8],
+                yaw: side * 90.,
+            },
+            2.75,
+        );
+    }
+    vine(
+        &mut m,
+        Face {
+            origin: [2.04, 0.15, -1.42],
+            yaw: 90.,
+        },
+    );
+    panel(&mut m, [-2.61, 3.75, 2.94], [0.51, 1.07, 0.63], "#9c7664");
+    panel(&mut m, [-2.61, 4.31, 2.94], [0.61, 0.12, 0.72], LIMESTONE);
+    cylinder(&mut m, [-2.61, 4.44, 2.94], [0.245, 0.20, 0.24], DARK_TILE);
+    cylinder(
+        &mut m,
+        [-2.61, 4.547, 2.94],
+        [0.285, 0.048, 0.28],
+        TERRACOTTA,
+    );
+    panel(&mut m, [-0.71, 0.46, 0.94], [0.91, 0.085, 0.36], "#92755d");
+    for x in [-0.96, -0.46] {
+        panel(&mut m, [x, 0.292, 0.94], [0.135, 0.292, 0.255], LIMESTONE);
     }
     m
 }
@@ -624,6 +774,57 @@ fn shop() -> Prefab {
             },
             [0.82, 1.25],
             MORTAR,
+        );
+    }
+    for x in [-2.47, -0.40, 1.69] {
+        shutters(
+            &mut m,
+            Face::front([x, 4.25, -2.28]),
+            [0.9, 1.49],
+            "#60756a",
+        );
+    }
+    panel(&mut m, [-0.38, 5.45, -2.51], [7.30, 0.133, 0.15], "#746e63");
+    panel(&mut m, [-0.38, 5.45, 3.95], [7.30, 0.133, 0.15], "#746e63");
+    downspout(
+        &mut m,
+        Face {
+            origin: [-3.40, 3.24, 3.72],
+            yaw: 180.,
+        },
+        2.19,
+    );
+    panel(&mut m, [2.19, 6.30, 1.53], [0.76, 1.22, 0.54], "#876451");
+    panel(&mut m, [2.19, 6.946, 1.53], [0.85, 0.125, 0.66], MORTAR);
+    for x in [2.01, 2.37] {
+        cylinder(&mut m, [x, 7.117, 1.53], [0.244, 0.22, 0.242], DARK_TILE);
+        cylinder(&mut m, [x, 7.238, 1.53], [0.279, 0.06, 0.278], TERRACOTTA);
+    }
+    let sign = Face {
+        origin: corner.point([0.93, 2.68, -0.50]),
+        yaw: corner.yaw + 90.,
+    };
+    sign.slab(&mut m, [0., 0.24, 0.], [0.91, 0.08, 0.083], 0., 0., INK);
+    sign.slab(&mut m, [0., 0.035, 0.], [0.72, 0.063, 0.071], 0., -31., INK);
+    for x in [-0.23, 0.27] {
+        sign.slab(&mut m, [x, 0.084, 0.], [0.031, 0.245, 0.034], 0., 0., INK);
+    }
+    sign.slab(
+        &mut m,
+        [0.02, -0.15, 0.],
+        [0.68, 0.37, 0.084],
+        0.,
+        0.,
+        "#82634a",
+    );
+    for side in [-1., 1.] {
+        primitive(
+            &mut m,
+            "sphere",
+            sign.point([0.02, -0.15, side * 0.049]),
+            [0.34, 0.15, 0.052],
+            [0., sign.yaw, -14.],
+            "#d4b479",
         );
     }
     m

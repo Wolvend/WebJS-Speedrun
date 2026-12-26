@@ -6,7 +6,6 @@ function canalStreets(cx, cz, part) {
   const ground = 0x8a8579;
   const sidewalk = 0xa29a8c;
   const asphalt = 0x555a5a;
-  const paint = 0xc9c2a8;
 
   // The two embankments meet the quays and leave the canal open below its bridges.
   part(-4010, -0.46, 0, 7980, 0.99, 16000, ground);
@@ -32,13 +31,6 @@ function canalStreets(cx, cz, part) {
     for (const offset of [-3, -2, -1, 1, 2, 3]) {
       const x = canal + (middle + offset) * block;
       if (x === canal) continue;
-      // Paired zebra crossings sit just outside the intersection.
-      for (const side of [-1, 1]) {
-        for (let stripe = -3; stripe <= 3; stripe++) {
-          part(x + stripe * 1.36, 0.158, z + side * 6.6, 0.52, 0.012, 2, paint);
-        }
-        part(x + side * 27, 0.179, z, 6, 0.014, 0.14, 0xaa976c);
-      }
       if (Math.abs(offset) > 2) continue;
       const treeX = x + (street % 2 === 0 ? 1 : -1) * 7.1;
       const treeZ = z + 24;

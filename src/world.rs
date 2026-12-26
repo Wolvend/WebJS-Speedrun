@@ -12,17 +12,17 @@ pub enum Layout {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
-    id: String,
+    pub(super) id: String,
     layout: Layout,
-    origin: V,
-    seed: u32,
-    cells: usize,
+    pub(super) origin: V,
+    pub(super) seed: u32,
+    pub(super) cells: usize,
     #[serde(default = "unit")]
-    density: f32,
+    pub(super) density: f32,
     #[serde(default)]
     relief: f32,
     #[serde(default)]
-    palette: Vec<String>,
+    pub(super) palette: Vec<String>,
     #[serde(default)]
     heightmap: Vec<f32>,
     spacing: Option<f32>,
@@ -37,13 +37,13 @@ pub fn terrain() -> Prefab {
     district::panel(&mut p, [0.; 3], [100., 1., 100.], "#69794e");
     p
 }
-fn hash(seed: u32, x: usize, z: usize) -> f32 {
+pub(super) fn hash(seed: u32, x: usize, z: usize) -> f32 {
     let mut a = seed ^ (x as u32).wrapping_mul(0x9e3779b9) ^ (z as u32).wrapping_mul(0x85ebca6b);
     a = (a ^ (a >> 16)).wrapping_mul(0x7feb352d);
     a = (a ^ (a >> 15)).wrapping_mul(0x846ca68b);
     ((a ^ (a >> 16)) >> 8) as f32 / 16777216.
 }
-fn sample(data: &[f32], n: usize, x: f32, z: f32) -> f32 {
+pub(super) fn sample(data: &[f32], n: usize, x: f32, z: f32) -> f32 {
     let x = x.clamp(0., 1.) * (n - 1) as f32;
     let z = z.clamp(0., 1.) * (n - 1) as f32;
     let i = (x as usize).min(n - 2);
@@ -135,6 +135,9 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
     }
     let village = matches!(r.layout, Village);
     terrain.village = village;
+    if village && (56.0..=256.0).contains(&width) && r.cells<=16 {
+        return settlement::grow(objects,&r,terrain,map,width,&palette);
+    }
     let mut greenery = Vec::new();
     let mut count = 0;
     for j in 0..r.cells {

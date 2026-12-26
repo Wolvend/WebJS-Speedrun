@@ -41,7 +41,7 @@ async function stop(child){
     server=await start(project);
     const startState=await maker.inspect({entry:server.url});
     const cat=await maker.catalog({entry:server.url});
-    assert.equal(cat.total,110);
+    assert.equal(cat.total,113);
     assert(startState.total>12);
     const {chromium}=browserModule();
     browser=await chromium.launch({
@@ -234,6 +234,14 @@ async function stop(child){
       await api.apply([{op:'generate',id:'garden',layout:'village',cells:5,seed:18,origin:[100,0,100],relief:4}]);
       const mask=()=>[...meshes.values()].find(m=>m.userData.ids[0]==='garden-ground').material.map.image.toDataURL();
       const before=mask();
+      const land=objects['garden-ground'];
+      const surface=[...meshes.values()].find(m=>m.userData.ids[0]===land.id).material.map.image;
+      const ctx=surface.getContext('2d');
+      for(const branch of land.routes.slice(1)){
+        const [x,z]=branch[0];
+        const [red,green]=ctx.getImageData(Math.floor(x*surface.width),Math.floor(z*surface.height),1,1).data;
+        if(red!==255||green!==223)throw Error('Junction stripe regression');
+      }
       const doors=Object.values(objects).filter(o=>o.id.startsWith('garden-')&&o.prefab==='village-cottage');
       if(!doors.length)throw Error('Expected a cottage');
       await api.apply(doors.map(o=>({op:'remove',id:o.id})));

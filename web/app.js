@@ -93,6 +93,17 @@ standard.onBeforeCompile=shader=>{
   shader.fragmentShader=vary+`
     uniform sampler2D reflected;
     uniform mat4 mirrorVP;
+    float grain(vec2 cell){
+      vec3 q=fract(vec3(cell.xyx)*vec3(.1031,.11369,.13787));
+      q+=dot(q,q.yzx+19.19);
+      return fract((q.x+q.y)*q.z);
+    }
+    float fieldNoise(vec2 point){
+      vec2 c=floor(point),f=fract(point);
+      f=f*f*(3.-2.*f);
+      return mix(mix(grain(c),grain(c+vec2(1,0)),f.x),
+                 mix(grain(c+vec2(0,1)),grain(c+1.),f.x),f.y)-.5;
+    }
     uniform float waterY;
     uniform bool detail,mirrorPass,useMirror;
   `+shader.fragmentShader.replace('#include <map_fragment>','').replace('#include <color_fragment>',`
@@ -106,13 +117,24 @@ standard.onBeforeCompile=shader=>{
       float stain=pow(streak,3.)*(.5+.5*sin(worldPoint.y*1.7+u));
       diffuseColor.rgb*=1.-.21*stain-.24*exp(-seam*10.);
     }
-    if(surface< -99.){
+    if(surface< -199.){
+      #ifdef USE_MAP
+        vec3 roadMask=texture2D(map,vMapUv).rgb;
+        float a=worldPoint.x,b=worldPoint.z;
+        vec2 p=vec2(a,b);
+        float variation=.39*fieldNoise(p*.13)+.22*fieldNoise(p*.51+14.);
+        if(detail)variation+=.14*fieldNoise(p*2.3+21.);
+        vec3 grass=mix(vec3(.116,.156,.063),vec3(.258,.265,.121),.5+variation*1.6);
+        vec3 lane=mix(vec3(.38,.296,.195),vec3(.23,.178,.128),roadMask.g);
+        diffuseColor.rgb=mix(grass,lane,roadMask.r)*(1.+variation*.25);
+      #endif
+    }else if(surface< -99.){
       vec2 site=(boxPos.xz+.5)*(-surface-100.);
       vec2 offset=site+vec2(.058*sin(site.y*1.72),.065*sin(site.x*1.32));
       vec2 lanes=abs(mod(offset-vec2(3.5,1.5)+vec2(3.,1.5),vec2(6.,3.))-vec2(3.,1.5));
       float edge=min(lanes.x*.78,lanes.y);
       float aa=max(fwidth(edge),.002);
-      float fleck=sin(worldPoint.x*2.73+sin(worldPoint.z*4.2))*sin(worldPoint.z*2.47);
+      float fleck=fieldNoise(worldPoint.xz*1.67);
       float grassTone=sin(worldPoint.x*.39+sin(worldPoint.z*.21))*sin(worldPoint.z*.41);
       vec3 turf=diffuseColor.rgb*(1.+grassTone*.19+fleck*.046);
       vec3 road=mix(vec3(.135,.114,.092),vec3(.33,.28,.21),smoothstep(.116-aa,.12+aa,edge));
@@ -127,7 +149,6 @@ standard.onBeforeCompile=shader=>{
       float aa=max(fwidth(edge),.002);
       vec3 paving=vec3(.16,.166,.153);
       if(edge<.26) paving=vec3(.056,.064,.069);
-      if(edge<.013 && max(lane.x,lane.y)>.3 && fract(4.*max(lane.x,lane.y))<.55) paving=vec3(.58,.49,.29);
       diffuseColor.rgb=mix(paving,diffuseColor.rgb,smoothstep(.35-aa,.35+aa,edge));
     }
     if(surface>0.) diffuseColor.rgb*=vec3(.35,.53,.72);
@@ -307,7 +328,7 @@ function buildMesh(batch,material){
     mesh.setMatrixAt(i,matrices.matrix);mesh.setColorAt(i,color.set(o.color));
     if(finish){
       const type=objects[o.id]?.prefab;
-      if(batch.heights && objects[o.id]?.streets)finish[i]=(objects[o.id].village?-100:-10)-objects[o.id].streets;
+      if(batch.heights && objects[o.id]?.streets)finish[i]=objects[o.id].routes?.length?-210:(objects[o.id].village?-100:-10)-objects[o.id].streets;
       else if(type==='water-plane' && !o.r[0] && !o.r[2]){
         finish[i]=-1;waterY=o.p[1]+o.s[1]/2;
       }else if((type==='apartment-stack'||type==='twin-tower') && o.color==='#5e8a9a'){
@@ -330,19 +351,24 @@ function buildMesh(batch,material){
 function refreshVillage(mesh,land){
   if(mesh.material===standard){
     const surface=document.createElement('canvas');
-    surface.width=surface.height=Math.min(1024,Math.max(128,land.streets*48));
+    surface.width=surface.height=Math.min(1024,Math.max(128,land.streets*80));
     mesh.material=standard.clone();
     mesh.material.onBeforeCompile=standard.onBeforeCompile;
     mesh.material.map=new THREE.CanvasTexture(surface);
   }
-  const map=mesh.material.map,ctx=map.image.getContext('2d');
+  const map=mesh.material.map,ctx=map.image.getContext('2d',{willReadFrequently:true});
   const n=map.image.width,size=100*land.scale,cell=n/land.streets;
   ctx.fillStyle='black';ctx.fillRect(0,0,n,n);
   ctx.strokeStyle='white';ctx.lineWidth=Math.max(1,n*1.24/size);ctx.lineCap='round';
+  const routes=land.routes;
+  if(routes){
+    ctx.lineJoin='round';
+    ctx.lineWidth=n*1.18/size;ctx.strokeStyle='#e94200';
+  }
   const prefix=land.id.slice(0,-6);
   const a=land.yaw*degrees;
-  for(const o of Object.values(objects)){
-    if(!o.id.startsWith(prefix))continue;
+  for(const id of Object.keys(objects).filter(id=>id.startsWith(prefix)).sort()){
+    const o=objects[id];
     const match=/^(\d+)-(\d+)$/.exec(o.id.slice(prefix.length));
     if(!match)continue;
     const entrance={'village-cottage':[-1.66,-4.22],'corner-shop':[3,-2.5],'courtyard-house':[0,-4.4],'row-house':[-1.3,-4]}[o.prefab];
@@ -352,10 +378,39 @@ function refreshVillage(mesh,land){
     const z=o.position[2]-land.position[2]+o.scale*(Math.cos(angle)*entrance[1]-Math.sin(angle)*entrance[0]);
     const u=(.5+(x*Math.cos(a)-z*Math.sin(a))/size)*n;
     const v=(.5+(x*Math.sin(a)+z*Math.cos(a))/size)*n;
+    if(routes){
+      const line=routes[+match[2]];
+      if(!line)continue;
+      let best=Infinity,end;
+      for(let k=1;k<line.length;k++){
+        const [px,py]=line[k-1],dx=line[k][0]-px,dy=line[k][1]-py;
+        const t=THREE.MathUtils.clamp(((u/n-px)*dx+(v/n-py)*dy)/Math.max(.000001,dx*dx+dy*dy),0,1);
+        const x=n*(px+t*dx),y=n*(py+t*dy),d=Math.hypot(x-u,y-v);
+        if(d<best){best=d;end=[x,y];}
+      }
+      if(end&&best>0&&best<20*n/size){
+        const stop=Math.max(0,1-(+match[2]===0?1.65:1.1)*n/(size*best));
+        ctx.beginPath();ctx.moveTo(u,v);ctx.lineTo(u+(end[0]-u)*stop,v+(end[1]-v)*stop);ctx.stroke();
+      }
+      continue;
+    }
     const road=(3*Math.floor(+match[2]/3)+1.5)*cell;
     if(road>n||Math.abs(v-road)>1.5*cell)continue;
     ctx.beginPath();ctx.moveTo(u,v);
     ctx.quadraticCurveTo(u,(v+road)/2,(+match[1]+.5)*cell,road);ctx.stroke();
+  }
+  // Paths go under shoulders, and every road surface goes over every shoulder.
+  // This keeps branch ends and footpath caps out of the carriageway.
+  if(routes){
+    for(const [grow,color] of [[.56,'#b96800'],[0,'#ffdf00']]){
+      for(const [i,line] of routes.entries()){
+        ctx.beginPath();
+        for(const [x,z] of line)ctx.lineTo(x*n,z*n);
+        ctx.strokeStyle=color;
+        ctx.lineWidth=n*((i===0?3.65:2.55)+grow)/size;
+        ctx.stroke();
+      }
+    }
   }
   map.needsUpdate=true;
 }
