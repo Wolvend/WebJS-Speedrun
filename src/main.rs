@@ -14,6 +14,7 @@ mod skyline;
 mod ribbon;
 mod loft;
 mod circulation;
+mod traverse;
 mod spatial;
 mod rank;
 mod stairs;

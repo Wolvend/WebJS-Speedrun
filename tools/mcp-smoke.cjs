@@ -231,7 +231,7 @@ async function run(){
     assert.notEqual(learned.choices[0].index,0);
     await rpc('maker_history',{base_revision:learned.revision,action:'undo'});
     assert.equal((await choices()).votes,0);
-    const towers=async()=>data(await rpc('maker_inspect',{choices:{id:'study',architecture:true,seed:42}}));
+    const towers=async()=>data(await rpc('maker_inspect',{choices:{id:'study',origin:[200,0,0],architecture:true,seed:42}}));
     const initial=await towers();
     assert.equal(initial.choices.length,3);
     const towerPick=initial.choices[0];
@@ -273,7 +273,23 @@ async function run(){
     await rpc('maker_history',{base_revision:broken.revision,action:'undo'});
     const fixed=await access();
     assert.equal(fixed.reachable,open.rooms);
-    const roomsVote=await rpc('maker_edit',{base_revision:fixed.revision,ops:[{op:'prefer_rooms',winner:43,loser:42}]});
+    assert.equal(fixed.samples,6*145);
+    const overhead={op:'add',object:{id:'beam',prefab:'wall-panel',position:[201.03,3.2,0]}};
+    const missing={...patch,part:'p1',patch:{offset:[5,.29,1.07]}};
+    let revisionAfterProbe=fixed.revision;
+    for(const [op,reason] of [[overhead,'clearance'],[missing,'unsupported']]){
+      const changed=await rpc('maker_edit',{base_revision:revisionAfterProbe,ops:[op]});
+      assert.equal(changed.isError,false);
+      const problem=await access();
+      console.log('Walker',problem.obstruction);
+      assert.ok(problem.obstruction.startsWith(reason));
+      assert.equal(problem.reachable,2);
+      await rpc('maker_history',{base_revision:problem.revision,action:'undo'});
+      const recovered=await access();
+      assert.equal(recovered.reachable,open.rooms);
+      revisionAfterProbe=recovered.revision;
+    }
+    const roomsVote=await rpc('maker_edit',{base_revision:revisionAfterProbe,ops:[{op:'prefer_rooms',winner:43,loser:42}]});
     assert.equal(roomsVote.isError,false);
     const trained=await towers();
     assert.equal(trained.room_votes,1);

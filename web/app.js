@@ -2603,6 +2603,8 @@ async function openStudies(text,architecture=towers){
         const refreshRoutes=()=>{
           const routes=draft.plan.routes;
           summary.textContent=routes.reduce((n,r)=>n+r.reachable,0)+' / '+routes.reduce((n,r)=>n+r.rooms,0)+' rooms linked to entrances';
+          const issue=routes.find(r=>r.first_break);
+          if(issue)summary.textContent+=' · '+(issue.obstruction||issue.first_break);
         };
         refreshRoutes();
         const like=button('Prefer these rooms','',()=>run(async()=>{

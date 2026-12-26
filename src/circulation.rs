@@ -302,6 +302,20 @@ pub fn routes(p: &Project, base: &str) -> Result<Value> {
     if !valid_id(base) {
         return Err("Use tower ID such as study-0".into());
     }
+    let ground = p.objects.get(&format!("{base}-0")).ok_or("Unknown tower")?;
+    let mut nearby = vec![];
+    let reach = ground.scale * 2.1 + 0.31;
+    for o in p.objects.values().filter(|o| o.heights.is_empty()) {
+        let (lo, hi) = bounds(o)?;
+        if [0, 2]
+            .iter()
+            .all(|&i| lo[i] <= ground.position[i] + reach && hi[i] >= ground.position[i] - reach)
+        {
+            nearby.push(o)
+        }
+    }
+    let mut samples = 0;
+    let mut obstruction = None;
     let mut floors = vec![];
     let mut connected = true;
     let mut first_break = None;
@@ -325,7 +339,17 @@ pub fn routes(p: &Project, base: &str) -> Result<Value> {
         let link = if level == 0 {
             local.as_ref().is_ok_and(|v| v["exit_m"].is_number())
         } else {
-            flight(p, &format!("{base}-{}", level - 1), o)?
+            let lower = format!("{base}-{}", level - 1);
+            if !flight(p, &lower, o)? {
+                false
+            } else if connected {
+                let report = traverse::check(&p.objects[&format!("{lower}-core")], &nearby)?;
+                samples += report.samples;
+                obstruction = report.reason;
+                obstruction.is_none()
+            } else {
+                false
+            }
         };
         if connected && (!landing || !link) {
             first_break = Some(if !landing {
@@ -350,6 +374,6 @@ pub fn routes(p: &Project, base: &str) -> Result<Value> {
         return Err("Use a fitted loft tower ID with a stair core".into());
     }
     Ok(
-        json!({"tower":base,"revision":p.revision,"rooms":floors.len()*2,"reachable":reachable,"first_break":first_break,"west_east_by_floor":floors}),
+        json!({"tower":base,"samples":samples,"obstruction":obstruction,"revision":p.revision,"rooms":floors.len()*2,"reachable":reachable,"first_break":first_break,"west_east_by_floor":floors}),
     )
 }

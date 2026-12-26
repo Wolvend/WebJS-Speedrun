@@ -122,7 +122,7 @@ impl Recipe {
                             24 + if matches!(self.room, interiors::Room::Exterior) {
                                 0
                             } else {
-                                14 + usize::from(core && y == 0)
+                                14 + 2 * usize::from(core && y == 0)
                             }
                         }
                     };
@@ -210,6 +210,7 @@ pub fn build(p: &mut Project, r: Recipe) -> Result<()> {
         let entrance =
             plan.core && f.y == 0 && !cheap && !matches!(r.room, interiors::Room::Exterior);
         if entrance {
+            put("box", [0., 0.29, 1.07], [0.74, 0.1, 0.78], 0., "#b28258");
             put("box", [0., 0.085, 5.77], [1.9, 0.17, 0.62], 0., "#b7a17d");
         }
         for i in 0..N {

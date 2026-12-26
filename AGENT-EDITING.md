@@ -123,8 +123,8 @@ parts. After editing a partition or furniture, inspect circulation again.
 
 The Rust check uses a 10 cm grid in local coordinates and a 35 cm margin
 around floor-model obstacles. It measures routes from a point just inside
-each room to the stair approach, excluding the shaft. It does not simulate
-climbing, external props, headroom on stairs or evacuation. It applies to
+each room to the stair approach, excluding the shaft. This horizontal check excludes
+external props. Stair clearance is evaluated separately by `routes`. It applies to
 new fitted lofts only. Economy and exterior-only models omit room geometry.
 
 ### Entrance access and room feedback
@@ -147,3 +147,22 @@ the first ground-floor room pairing, palette, furniture width and
 door alignment. For each new study batch it ranks 24 room seeds and
 leaves the wildcard untrained. Other floors derive their own layouts
 from the chosen seed. Per-room placement is procedural.
+
+### Stair traversal
+
+The routes query also samples the ground approach, spiral treads and
+departure onto each occupied floor. A complete flight uses 145 samples.
+The walker assumes a 0.30 m radius, 1.85 m height and a maximum 0.22 m rise.
+These are preview settings. They do not represent a building standard.
+A probe requires foot support and tests a vertical cylinder against conservative
+oriented bounds of nearby solid parts. It ignores terrain and treats the
+stair opening separately. The lower leg zone allows adjacent treads.
+This is a fixed path, without dynamics or alternative route search.
+
+`samples` counts checked positions up to the first failure. `obstruction`
+reports a sampled failure and can be null when the structural check fails
+before sampling. Negative sample indices are on the approach. For
+example, `clearance at sample 33 against beam/p0` identifies a nearby
+object and its resolved part index. Inspect and correct the obstruction
+before rerunning. Older lofts without the new entry platform may fail
+support checks. Existing projects are never silently rebuilt.
