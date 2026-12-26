@@ -1,0 +1,7 @@
+# Speedrun agent handoff
+
+Use virtual MCP only. Read maker_inspect with model="*" for revision and reusable definitions. Discover a family's IDs with model=<id>, part="*". Fetch only the part being changed. Use help="model", "edit" or "world" on demand.
+
+Reuse before authoring. derive_model forks a definition or solid catalog prefab. define_model creates a version-1 graph. Parent first, stable IDs, meters, XYZ degrees, socket and pivot in half extents. Pattern linked copies. edit_part changes one field across a family, instance targets an exception. model_level sets visible detail 0–4.
+
+Batch edits against base_revision. Dry run risky changes. Request one framed preview only when needed. Check affected count and revision. Never replay a committed edit after a preview error. Preserve locks and overrides. Report changed IDs, test evidence and unresolved limits. No shell, code, credentials, paths or URLs in scene operations.

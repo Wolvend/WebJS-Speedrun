@@ -12,6 +12,18 @@
   <div class="file"><span class="dot"></span><span id="project-name">Floodgate</span><span class="slash">/</span><span id="revision">Loading</span></div>
   <nav aria-label="Project actions"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="ai-open">AI view</button><button id="export-project">Project JSON</button><button class="accent" id="export-guides">Export guides</button></nav>
 </header>
+<dialog id="builder" aria-label="Model builder">
+<div class="pane-head"><h2>Model builder</h2><button id="mb-close">Cancel</button></div>
+<div class="mb-bar"><select id="mb-family" aria-label="Model family"></select><input id="mb-name" aria-label="Family ID" maxlength="64"><select id="mb-scope" aria-label="Edit scope"><option value="family">Entire family</option><option value="one">Selected instance</option></select><label>Detail <input id="mb-detail" type="range" min="0" max="4" value="4"></label></div>
+<div class="mb-main">
+<div><canvas width="720" height="560" id="mb-view" aria-label="Model preview"></canvas><div class="mb-bar"><button id="mb-turn">Rotate view</button><button id="mb-iso">Reset view</button><span id="mb-count"></span></div></div>
+<div id="mb-fields"><div class="mb-bar"><select id="mb-part" aria-label="Part"></select><button id="mb-add">+ Part</button><button id="mb-remove">Remove</button></div>
+<div class="mb-bar"><select id="mb-shape" aria-label="Shape"><option>box</option><option>cylinder</option><option>cone</option><option>sphere</option><option>torus</option></select><input type="color" id="mb-color" aria-label="Color"><select id="mb-parent" aria-label="Parent"></select></div>
+<div class="mb-bar"><label>Span to <select id="mb-to"></select></label><label><input type="checkbox" id="mb-level"> Keep level</label></div><div id="mb-vectors"></div>
+<label>Visible from level <input type="number" id="mb-min" min="0" max="4"></label>
+<button id="mb-reset">Restore inherited values</button></div></div>
+<div class="mb-bar"><span id="mb-note" role="status"></span><button id="mb-place">Place another</button><button id="mb-save" class="accent">Create and place</button></div>
+</dialog>
 <dialog id="generator" aria-label="World generator">
 <div class="pane-head"><h2>World generator</h2><button id="gen-close">Cancel</button></div>
 <canvas id="gen-view" width="840" height="432"></canvas>
@@ -122,7 +134,7 @@
       <div id="empty-selection" class="empty">Shift-click objects to group them. Choose Move to show handles.</div>
       <div id="group-controls" hidden><button id="group-move">Transform</button> <button id="group-save">Save assembly</button> <button id="group-copy">Duplicate</button></div>
       <form id="properties" hidden>
-        <strong id="object-id"></strong><small id="object-type"></small>
+        <strong id="object-id"></strong><small id="object-type"></small><button id="mb-edit" type="button" hidden>Edit parts</button>
         <div class="section-label">Position · m</div>
         <div class="fields"><label>X<input id="px" type="number" step="any"></label><label>Y<input id="py" type="number" step="any"></label><label>Z<input id="pz" type="number" step="any"></label></div>
         <div class="fields two"><label>Yaw · °<input id="yaw" type="number" step="any"></label><label>Scale<input id="scale" type="number" min="0.02" max="100" step="any"></label></div>

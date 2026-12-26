@@ -559,6 +559,8 @@ function rebuild(w){
   refresh(w);
 }
 function diff(w){
+  if(w.revision<=revision)return;
+  if(w.revision!==revision+1){run(reload);return}
   revision=w.revision;stats=w.stats;
   for(const id of w.diff.removed)delete objects[id];
   Object.assign(objects,w.diff.objects);
@@ -747,7 +749,19 @@ function select(id,toggle=false){
 function boundsOf(id){
   if(selectedBounds.has(id))return selectedBounds.get(id);
   const o=objects[id],model=catalog.find(p=>p.id===o?.prefab);
-  if(!o||!model)return null;
+  if(!o)return null;
+  if(!model){
+    const box=new THREE.Box3(),m=new THREE.Matrix4();
+    for(const mesh of meshes.values()){
+      mesh.userData.ids.forEach((key,i)=>{
+        if(key!==id)return;
+        mesh.getMatrixAt(i,m);
+        box.union(new THREE.Box3(new THREE.Vector3(-.5,-.5,-.5),new THREE.Vector3(.5,.5,.5)).applyMatrix4(m));
+      });
+    }
+    if(box.isEmpty())return null;
+    selectedBounds.set(id,box);return box;
+  }
   const box=new THREE.Box3();
   const a=o.yaw*degrees,c=Math.cos(a),s=Math.sin(a);
   for(let i=0;i<8;i++){
@@ -837,6 +851,7 @@ function properties(){
   $('group-controls').hidden=selection.size<2;
   $('properties').hidden=!o||selection.size>1;$('empty-selection').hidden=Boolean(o);
   if(!o)return;
+  $('mb-edit').hidden=catalog.some(x=>x.id===o.prefab);
   $('object-id').textContent=o.id;
   $('object-type').textContent=catalog.find(x=>x.id===o.prefab)?.name??o.prefab;
   for(const [i,k] of ['px','py','pz'].entries()) $(k).value=Number(o.position[i].toFixed(3));
@@ -1144,7 +1159,7 @@ $('properties').onsubmit=e=>{
 $('command-form').onsubmit=e=>{e.preventDefault();run(()=>command($('command').value));};
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>preset(b.dataset.view);
 window.addEventListener('keydown',e=>{
-  if($('generator').open||$('palette').open||$('selection-menu').matches(':popover-open'))return;
+  if($('builder').open||$('generator').open||$('palette').open||$('selection-menu').matches(':popover-open'))return;
   if(e.key==='Escape'&&document.querySelector('#menus details[open]')){closeMenus();return;}
   if(e.key==='Escape'&&document.body.classList.contains('focused')){document.body.classList.remove('focused');return;}
   if(e.key==='Escape'){resetTools();cancelPlacement();closePanel();return;}
@@ -1457,6 +1472,7 @@ const actions={
     ['Remove selection',remove,()=>!selected]
   ],
   Build:[
+    ['Model builder',()=>openBuilder()],
     ['World generator',openGenerator],
     ['Place model',()=>openSearch('Models')],
     ['Save selection as assembly',()=>$('group-save').click(),()=>!selected],
@@ -1902,3 +1918,198 @@ function paintStreet(ctx,road,n,meters){
   }
   ctx.restore();
 }
+// Project models use the same Rust solver for standalone previews and committed geometry.
+const mb=k=>$('mb-'+k);
+const vectors={size:'Size · m',offset:'Offset · m',rotation:'Rotate · °',socket:'Socket ±1',pivot:'Pivot ±1',end:'End ±1'};
+let studio;
+function starter(){
+ const root={id:'base',shape:'box',size:[3,.55,1.8],offset:[0,.7,0],color:'#475866'};
+ const nodes=[root];
+ for(const x of [-1,1])for(const z of [-1,1]){
+   const id='wheel'+nodes.length;
+   nodes.push({id,parent:'base',shape:'cylinder',size:[.84,.29,.84],rotation:[90,0,0],offset:[x,-.28,z*.92],color:'#282b30'});
+   nodes.push({id:id+'-hub',parent:id,shape:'cylinder',size:[.42,.34,.42],detail:2,color:'#adb5bc'});
+ }
+ nodes.push(
+ {id:'cab',parent:'base',shape:'box',size:[1.07,1.38,1.47],offset:[-.82,.97,0],color:'#d69839'},
+ {id:'glass',parent:'cab',shape:'box',size:[1.1,.79,1.5],offset:[0,.12,0],color:'#3b5b70',detail:1},
+ {id:'mast',parent:'base',shape:'box',size:[.57,.98,.66],offset:[.34,.73,0],color:'#e0a349'},
+ {id:'boom',parent:'mast',socket:[0,1,0],pivot:[-1,0,0],shape:'box',size:[3.4,.36,.49],rotation:[0,0,32],limits:[[0,0,-10],[0,0,80]],color:'#e4aa4c'},
+ {id:'tip',parent:'boom',socket:[1,0,0],shape:'cylinder',rotation:[90,0,0],size:[.47,.69,.47],color:'#475562'},
+ {id:'fork',parent:'boom',socket:[1,0,0],pivot:[0,1,0],shape:'box',size:[.18,1.3,1.02],keep_level:true,color:'#536275'});
+ for(const z of [-.38,.38])nodes.push({id:z<0?'fork-left':'fork-right',parent:'fork',shape:'box',size:[1.06,.09,.15],offset:[.46,-.6,z],color:'#303a42'});
+ const box=(id,parent,size,offset,color,detail=2)=>nodes.push({id,parent,shape:'box',size,offset,color,detail});
+ const dark='#343e47',yellow='#e6a135',silver='#afbdc4';
+ box('roof','cab',[1.24,.12,1.61],[0,.74,0],dark,1);
+ box('counterweight','base',[.32,.65,1.65],[-1.55,.1,0],yellow,1);
+ box('bumper','base',[.2,.22,1.9],[1.54,-.14,0],dark,1);
+ for(const side of [-1,1]){
+  const k=side===1?'R':'L';
+  for(const x of [-.53,.53])box(k+(x<0?'rear':'front'),'cab',[.09,.88,.09],[x,.12,.74*side],dark,1);
+  box(k+'door','cab',[.062,.85,.055],[.02,.12,.755*side],dark);
+  box(k+'step','base',[.91,.09,.28],[-.2,-.12,side*.99],silver);
+  box(k+'lamp','base',[.14,.16,.31],[1.54,.14,side*.64],'#ffc478');
+  box(k+'rail','boom',[2.88,.055,.045],[0,.085,side*.257],dark,3);
+  nodes.push({id:k+'ram',parent:'base',offset:[1.24,.24,.34*side],to:'boom',end:[.21,-1,.96*side],shape:'cylinder',size:[.113,1,.113],color:silver,detail:1});
+  for(let n=0;n<5;n++)box(k+'vent'+n,'base',[.06,.2,.035],[.32+n*.088,0,side*.912],dark,4);
+ }
+ nodes.push({id:'beacon',parent:'cab',shape:'cylinder',offset:[-.32,.92,0],size:[.15,.23,.15],color:'#ef772a',detail:2});
+ return {version:1,nodes};
+}
+function options(el,pairs){el.replaceChildren(...pairs.map(([v,text])=>new Option(text,v)))}
+function setFamily(key){
+ const s=studio;
+ s.new=!s.models[key];s.key=key;
+ s.def=structuredClone(s.models[key]??(key===':blank'?{version:1,nodes:starter().nodes.slice(0,1)}:starter()));
+ s.local=Boolean(s.object&&key===s.object.prefab);
+ mb('scope').value=s.local?'one':'family';mb('scope').disabled=!s.local;
+ mb('name').disabled=!s.new;
+ let i=1;while(s.models['design-'+i])i++;
+ mb('name').value=s.new?'design-'+i:key;
+ mb('detail').value=s.local?s.object.level??4:4;
+ s.patches=s.local?structuredClone(s.object.overrides??{}):{};
+ s.idx=key===':handler'?s.def.nodes.findIndex(n=>n.id==='boom'):0;
+ showPart();
+}
+async function openBuilder(id){
+ const data=await api('/api/models');
+ studio={...data,object:objects[id],angle:.64,pitch:.38};
+ options(mb('family'),[[':handler','New · cargo handler'],[':blank','New · blank'],...Object.keys(data.models).map(k=>[k,k])]);
+ mb('family').value=studio.object?.prefab??':handler';
+ $('builder').showModal();setFamily(mb('family').value);
+}
+const isLocal=()=>mb('scope').value==='one';
+function currentNode(){
+ const n=studio.def.nodes[studio.idx];
+ return isLocal()?{...n,...studio.patches[n.id]}:n;
+}
+function showPart(){
+ const s=studio,ns=s.def.nodes,n=currentNode(),local=isLocal();
+ options(mb('part'),ns.map((p,i)=>[i,p.id]));mb('part').value=s.idx;
+ options(mb('parent'),[['','Root'],...ns.slice(0,s.idx).map(p=>[p.id,p.id])]);
+ mb('parent').value=n.parent||'';
+ options(mb('to'),[['','None'],...ns.slice(0,s.idx).map(p=>[p.id,p.id])]);
+ mb('to').value=n.to||'';mb('level').checked=!!n.keep_level;
+ mb('to').disabled=local;mb('level').disabled=local||!!n.to;
+
+ mb('shape').value=n.shape;mb('color').value=n.color;mb('min').value=n.detail??0;
+ for(const key of ['parent','shape','min','add','remove'])mb(key).disabled=local;
+ mb('reset').hidden=!local;mb('place').hidden=s.new||local;
+ mb('save').textContent=local?'Apply to instance':s.new?'Create and place':'Update family';
+ mb('vectors').replaceChildren();
+ for(const [k,label] of Object.entries(vectors)){
+   if(k==='end'&&!n.to)continue;
+   const row=document.createElement('div');row.append(label);
+   for(let i=0;i<3;i++){
+     const f=document.createElement('input');f.type='number';f.step=k==='rotation'?'1':'.05';
+     f.setAttribute('aria-label',k+' '+'XYZ'[i]);f.value=n[k]?.[i]??0;
+     f.disabled=(local&&['pivot','socket','end'].includes(k))||(!!n.to&&(['pivot','rotation'].includes(k)||k==='size'&&i===1));
+     f.oninput=()=>{const v=[...(currentNode()[k]??[0,0,0])];v[i]=f.valueAsNumber;patchNode(k,v)};
+     row.append(f);
+   }
+   mb('vectors').append(row);
+ }
+ previewModel();
+}
+function patchNode(k,value){
+ const n=studio.def.nodes[studio.idx];
+ const dst=isLocal()?(studio.patches[n.id]??={}):n;
+ dst[k]=value;previewModel();
+}
+function renderModel(){
+ const s=studio;if(!s.scene)return;
+ const node=mb('view'),eye=new THREE.PerspectiveCamera(38,node.width/node.height,.01,100000);
+ const v=new THREE.Vector3().setFromSphericalCoords(s.radius*3.35,Math.PI/2-s.pitch,s.angle);
+ eye.position.copy(s.target).add(v);eye.lookAt(s.target);
+ const ratio=renderer.getPixelRatio(),size=renderer.getSize(new THREE.Vector2());
+ try{
+   renderer.setPixelRatio(1);renderer.setSize(node.width,node.height,false);renderer.render(s.scene,eye);
+   node.getContext('2d').drawImage(renderer.domElement,0,0);
+ }finally{renderer.setPixelRatio(ratio);renderer.setSize(size.x,size.y,false);invalidate()}
+}
+function releaseStudio(s){if(s?.scene)s.scene.traverse(m=>m.material?.dispose())}
+function previewModel(){
+ const s=studio;clearTimeout(s.timer);
+ const ticket=s.ticket=(s.ticket||0)+1;
+ mb('save').disabled=mb('place').disabled=true;
+ s.timer=setTimeout(async()=>{
+ try{
+   const data=await api('/api/model-preview',{definition:s.def,level:+mb('detail').value,overrides:isLocal()?s.patches:{}});
+   if(s!==studio||s.ticket!==ticket)return;
+   releaseStudio(s);
+   const scene=s.scene=new THREE.Scene();scene.background=new THREE.Color('#212832');
+   const sun=new THREE.DirectionalLight('#ffe4c2',3.1);sun.position.set(4,8,5);
+   scene.add(sun,new THREE.HemisphereLight('#e4efff','#a9a5a2',1.7));
+   for(const [i,p] of data.parts.entries()){
+     const m=new THREE.Mesh(geometries[p.shape],new THREE.MeshStandardMaterial({color:p.color,roughness:.73,emissive:data.ids[i]===currentNode().id?'#402311':'#000000'}));
+     m.position.fromArray(p.p);m.scale.fromArray(p.s);m.rotation.set(...p.r.map(x=>x*degrees));scene.add(m);
+   }
+   const box=new THREE.Box3().setFromObject(scene),size=box.getSize(new THREE.Vector3());
+   s.target=box.getCenter(new THREE.Vector3());s.radius=Math.max(.01,size.length()/2);
+   renderModel();
+   mb('count').textContent=data.parts.length+' / '+s.def.nodes.length+' parts · L'+mb('detail').value;
+   mb('note').textContent=size.toArray().map(x=>x.toFixed(2)).join(' × ')+' m · '+(isLocal()?'Local overrides':s.new?'New definition':'All linked instances');
+   mb('save').disabled=mb('place').disabled=false;
+ }catch(e){if(studio===s&&s.ticket===ticket)mb('note').textContent=e.message}
+ },65);
+}
+async function commitModel(place){
+ const s=studio,id=mb('name').value.trim(),ops=[];
+ if(s.new&&Object.hasOwn(s.models,id)){mb('note').textContent='Choose a new family ID.';return}
+ let selectedId=s.object?.id;
+ if(isLocal()){
+   for(const part of new Set([...Object.keys(s.object.overrides??{}),...Object.keys(s.patches)])){
+     const patch=s.patches[part];
+     if(JSON.stringify(patch)!==JSON.stringify(s.object.overrides?.[part]))ops.push({op:'edit_part',model:id,part,instance:selectedId,reset:!patch,patch:patch||{}});
+   }
+   if(+mb('detail').value!==(s.object.level??4))ops.push({op:'model_level',id:selectedId,level:+mb('detail').value});
+ }else{
+   ops.push({op:'define_model',id,definition:s.def});
+   if(place||s.new){
+     selectedId=unique(id);
+     let x=0;
+     for(const key of Object.keys(objects)){const b=boundsOf(key);if(b)x=Math.max(x,b.max.x+1)}
+     const min=new THREE.Box3().setFromObject(s.scene).min;
+     ops.push({op:'add',object:{id:selectedId,prefab:id,position:[x-min.x,-min.y,0],level:+mb('detail').value}});
+   }
+ }
+ if(!ops.length){$('builder').close();return}
+ mb('save').disabled=mb('place').disabled=true;
+ try{await perform('edit',ops,s.revision);$('builder').close();if(selectedId){select(selectedId);frame()}}
+ catch(e){mb('note').textContent=e.message;mb('save').disabled=mb('place').disabled=false}
+}
+mb('family').onchange=e=>setFamily(e.target.value);
+mb('part').onchange=e=>{studio.idx=+e.target.value;showPart()};
+mb('scope').onchange=showPart;
+mb('shape').onchange=e=>patchNode('shape',e.target.value);
+mb('color').oninput=e=>patchNode('color',e.target.value);
+mb('min').oninput=e=>patchNode('detail',e.target.valueAsNumber);
+mb('detail').oninput=previewModel;
+mb('to').onchange=e=>{
+ const n=studio.def.nodes[studio.idx];
+ n.to=e.target.value||null;
+ if(n.to){n.rotation=[0,0,0];n.pivot=[0,0,0];n.keep_level=false;delete n.limits}
+ showPart();
+};
+mb('level').onchange=e=>patchNode('keep_level',e.target.checked);
+mb('parent').onchange=e=>patchNode('parent',e.target.value||null);
+mb('add').onclick=()=>{
+ const ns=studio.def.nodes;let i=1;while(ns.some(n=>n.id==='part-'+i))i++;
+ ns.push({id:'part-'+i,parent:currentNode().id,shape:'box',color:'#b99d75',size:[.5,.5,.5],socket:[0,1,0],pivot:[0,-1,0]});
+ studio.idx=ns.length-1;showPart();
+};
+mb('remove').onclick=()=>{
+ const ns=studio.def.nodes;
+ if(ns.length===1||ns.some(n=>n.parent===currentNode().id||n.to===currentNode().id)){mb('note').textContent='Keep one part and move children first.';return}
+ ns.splice(studio.idx,1);studio.idx=0;showPart();
+};
+mb('reset').onclick=()=>{delete studio.patches[currentNode().id];showPart()};
+mb('view').onpointerdown=e=>{e.target.setPointerCapture(e.pointerId)};
+mb('view').onpointermove=e=>{if(e.target.hasPointerCapture(e.pointerId)){studio.angle-=e.movementX*.012;studio.pitch=THREE.MathUtils.clamp(studio.pitch+e.movementY*.01,-1.5,1.5);renderModel()}};
+mb('turn').onclick=()=>{studio.angle+=Math.PI/2;renderModel()};
+mb('iso').onclick=()=>{studio.angle=.64;studio.pitch=.38;renderModel()};
+mb('save').onclick=()=>commitModel(false);
+mb('place').onclick=()=>commitModel(true);
+mb('close').onclick=()=>$('builder').close();
+mb('edit').onclick=()=>run(()=>openBuilder(selected));
+$('builder').onclose=()=>{clearTimeout(studio.timer);releaseStudio(studio);studio=null};

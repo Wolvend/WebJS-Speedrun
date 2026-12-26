@@ -26,6 +26,7 @@ mod mobility;
 mod wilds;
 mod alpine;
 mod biome;
+mod builder;
 mod harbor;
 mod shore;
 mod hydrology;
@@ -94,6 +95,9 @@ fn unit() -> f32 { 1.0 }
 #[serde(deny_unknown_fields)]
 struct Object {
     id: String, prefab: String, position: V,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] overrides:builder::Overrides,
+    #[serde(default,skip_serializing_if="Option::is_none")] level:Option<u8>,
+    #[serde(skip)] resolved:Option<std::sync::Arc<Vec<Part>>>,
     #[serde(default)] yaw: f32,
     #[serde(default = "unit")] scale: f32,
     #[serde(default)] color: Option<String>,
@@ -113,7 +117,7 @@ struct Object {
 }
 impl Object {
     fn new(id: &str, name: &str, position: V) -> Self {
-        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None, variant:None, roads:vec![], woodland:None, biome:Default::default(), snow_line:None, greenery:None, mountain:false, parking:vec![], circle:None, routes:vec![], village:false, streets:None, heights:vec![] }
+        Self { id:id.into(), prefab:name.into(), overrides:Default::default(),level:None,resolved:None, position, yaw:0., scale:1., color:None, variant:None, roads:vec![], woodland:None, biome:Default::default(), snow_line:None, greenery:None, mountain:false, parking:vec![], circle:None, routes:vec![], village:false, streets:None, heights:vec![] }
     }
 }
 
@@ -123,9 +127,10 @@ struct Project {
     format: u32, revision: u64, objects: Objects,
     #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
     assemblies: library::Library,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] models:builder::Registry,
 }
 impl Project {
-    fn empty() -> Self { Self { format:1, revision:0, objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
+    fn empty() -> Self { Self { format:1, revision:0, models:Default::default(), objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
     fn example() -> Self {
         let mut p=Self::empty();
         for (id,model,pos,yaw) in [
@@ -180,6 +185,10 @@ struct AtRevision { base_revision: u64 }
 #[derive(Debug, Deserialize)]
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
+    DeriveModel{id:String,source:String,#[serde(default)] patches:builder::Overrides},
+    DefineModel{id:String,definition:builder::Definition},
+    EditPart{model:String,part:String,instance:Option<String>,#[serde(default)] patch:builder::Patch,#[serde(default)] reset:bool},
+    ModelLevel{id:String,level:u8},
     Generate(world::Recipe),
     Transform {
         #[serde(default)] ids: Vec<String>,
@@ -231,7 +240,7 @@ fn validate_objects(objects:&Objects)->Result<usize> {
             if o.prefab!="terrain-patch"||!matches!(o.heights.len(),1089|4225)||o.heights.iter().any(|h|!range(*h,-65536.,65536.)){return Err("Invalid terrain patch".into());}
             parts+=o.heights.len();
         }
-        parts+=facade::model(o)?.parts.len();
+        parts+=builder::parts(o)?.len();
         if parts>MAX_PARTS {return Err(format!("Primitive limit {MAX_PARTS}"));}
     }
     Ok(parts)
@@ -251,7 +260,7 @@ fn world_center(o:&Object,p:&Part)->V {
 }
 fn bounds(o:&Object)->Result<(V,V)> {
     let mut lo=[f32::INFINITY;3]; let mut hi=[f32::NEG_INFINITY;3];
-    for p in &facade::model(o)?.parts {
+    for p in builder::parts(o)? {
         let center=world_center(o,p);
         for bits in 0..8 {
             let corner=std::array::from_fn(|i|p.s[i]*o.scale*if bits&(1<<i)!=0 {0.5}else{-0.5});
@@ -356,7 +365,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         }
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -386,6 +395,7 @@ fn save_project(path:&Path,project:&Project)->Result<()> {
         serde_json::to_writer_pretty(&mut f,project)?;
         f.write_all(b"\n")?;
         f.flush()?;
+        if f.get_ref().metadata()?.len()>8_000_000{return Err(io::Error::other("Project exceeds 8 MB"))}
         f.get_ref().sync_all()?;
         drop(f);
         fs::rename(&tmp,path)
@@ -401,11 +411,12 @@ fn limited_push<T>(history:&mut Vec<T>,item:T) {
 struct State { project:Project, path:PathBuf, batches:Batches, undo:Vec<Project>, redo:Vec<Project>, last_delta:Option<(u64,Vec<u8>)> }
 impl State {
     fn open(path:PathBuf,empty:bool)->Result<Self>{
-        let project=if path.exists(){
+        let mut project=if path.exists(){
             if fs::metadata(&path).map_err(|e|e.to_string())?.len()>8_000_000 {return Err("Project exceeds 8 MB".into());}
             serde_json::from_slice::<Project>(&fs::read(&path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?
         }else if empty {Project::empty()} else {Project::example()};
         if project.format!=1 {return Err("Unsupported project format".into());}
+        builder::load(&mut project)?;
         validate_objects(&project.objects)?;
         library::validate_library(&project.assemblies)?;
         let batches=compile(&project.objects, None)?;
@@ -458,7 +469,8 @@ impl State {
             .map(|(key, _)| key)
             .collect();
         let diff = json!({"objects": changes, "removed": removed, "batches": changed_batches, "removed_batches": removed_batches});
-        let previous = std::mem::replace(&mut self.project, project);
+        let mut previous = std::mem::replace(&mut self.project, project);
+        for o in previous.objects.values_mut(){o.resolved=None;}
         if !dirty.is_empty() {
             self.batches.retain(|_, batch| !dirty.contains(&batch.chunk));
             self.batches.extend(rebuilt);
@@ -475,7 +487,12 @@ impl State {
         if e.ops.is_empty()||e.ops.len()>256{return Err("Use 1 to 256 ops per batch".into());}
         let mut next=self.project.clone();
         for op in e.ops {
+            if matches!(&op,Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
+                Op::DeriveModel{id,source,patches}=>builder::derive(&mut next,id,source,patches)?,
+                Op::DefineModel{id,definition}=>builder::define(&mut next,id,definition)?,
+                Op::EditPart{model,part,instance,patch,reset}=>builder::edit(&mut next,model,part,instance,patch,reset)?,
+                Op::ModelLevel{id,level}=>{let o=find_mut(&mut next.objects,&id)?;o.level=Some(level);o.resolved=None;},
                 Op::Remember { id, name, ids } => library::remember(&mut next,id,name,ids)?,
                 Op::ImportAssembly { id, assembly } => library::put(&mut next.assemblies,id,assembly)?,
                 Op::Stamp { id, assembly, position, yaw, scale, count, spacing } =>
@@ -483,6 +500,7 @@ impl State {
                 other => apply(&mut next.objects,other)?,
             }
         }
+        builder::hydrate(&mut next)?;
         Ok(next)
     }
     fn edit(&mut self,e:Edit)->Result<Value>{
@@ -491,7 +509,8 @@ impl State {
     }
     fn history(&mut self,e:AtRevision,direction:i8)->Result<Value>{
         self.check_revision(e.base_revision)?;
-        let next=if direction<0{self.undo.last()}else{self.redo.last()}.ok_or("No more history")?.clone();
+        let mut next=if direction<0{self.undo.last()}else{self.redo.last()}.ok_or("No more history")?.clone();
+        builder::hydrate(&mut next)?;
         self.commit(next,direction)
     }
 }
@@ -551,6 +570,7 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
                 let limit=library::param(req.url(),"limit").parse::<usize>().unwrap_or(12).clamp(1,300);
                 json_response(req,200,library::object_search(&state.project,&query,limit));
             }
+            "/api/models"=>json_response(req,200,json!({"revision":state.project.revision,"models":state.project.models})),
             "/api/assembly"=>{
                 let id=library::param(req.url(),"id");
                 if let Some(assembly)=state.project.assemblies.get(&id) {
@@ -605,6 +625,11 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
     if req.method()!=&Method::Post || request_header(&req,"x-speedrun-maker")!=Some("1") ||
         !request_header(&req,"content-type").is_some_and(|v|v.starts_with("application/json")){
         json_response(req,403,json!({"error":"Native edits require JSON and the maker header."}));return;
+    }
+    if url=="/api/model-preview" {
+        let result=body::<builder::Preview>(&mut req).and_then(builder::preview);
+        match result { Ok(data)=>json_response(req,200,data),Err(e)=>json_response(req,422,json!({"error":e})) }
+        return;
     }
     if url=="/api/selection" {
         #[derive(Deserialize)]

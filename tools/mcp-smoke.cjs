@@ -135,6 +135,50 @@ async function run(){
         console.log({dry_run,runs:times.length,medianMs:times[10],p95Ms:times[19],jpegBytes:preview.jpeg_bytes});
       }
     }
+    if(process.argv.includes('--models')){
+      const commit=async input=>{
+        const res=await rpc('maker_edit',input);
+        assert(!res.isError,res.content[0].text);return data(res);
+      };
+      const definition={version:1,nodes:[
+        {id:'base',shape:'box',size:[2,2,2],color:'#665544'},
+        {id:'arm',parent:'base',shape:'box',socket:[0,1,0],pivot:[-1,0,0],size:[2,.3,.3],color:'#ffaa22'},
+        {id:'tip',parent:'arm',shape:'sphere',socket:[1,0,0],size:[.4,.4,.4],color:'#445566',detail:2}
+      ]};
+      const root={id:'m',prefab:'rig',position:[0,0,0]};
+      let base_revision=data(await rpc('maker_inspect',{})).revision;
+      for(const help of ['model','edit','world'])assert(data(await rpc('maker_inspect',{help})).syntax);
+      const init=[{op:'define_model',id:'rig',definition}];
+      const pattern={op:'pattern',object:root,count:[10,10],spacing:[5,5]};
+      const adds=Array.from({length:100},(_,i)=>({op:'add',object:{...root,id:'m-'+i%10+'-'+Math.floor(i/10),position:[(i%10)*5,0,Math.floor(i/10)*5]}}));
+      const batch={base_revision,ops:[...init,pattern]},explicit={base_revision,ops:[...init,...adds]};
+      const compact=await rpc('maker_edit',{...batch,dry_run:true,view:'iso'});
+      const full=await rpc('maker_edit',{...explicit,dry_run:true,view:'iso'});
+      assert.equal(data(compact).changed_count,100);assert(checkImage(compact).equals(checkImage(full)));
+      const response=await commit(batch);
+      base_revision=response.revision;
+      assert.equal(data(await rpc('maker_inspect',{model:'rig'})).definition.nodes.length,3);
+      assert.equal(data(await rpc('maker_inspect',{model:'rig',part:'arm'})).part.parent,'base');
+      assert.deepEqual(data(await rpc('maker_inspect',{model:'rig',part:'*'})).parts,['base','arm','tip']);
+      await commit({base_revision,dry_run:true,ops:[{op:'derive_model',id:'long',source:'rig',patches:{arm:{size:[4,.3,.3]}}},{op:'derive_model',id:'seat',source:'bench'}]});
+      const patch={op:'edit_part',model:'rig',part:'arm',patch:{rotation:[0,0,30]}};
+      const cases={pattern:batch,adds:explicit,family:{base_revision,ops:[patch]},perInstance:{base_revision,ops:adds.map(a=>({...patch,instance:a.object.id}))}};
+      if(process.env.MAKER_TOKEN_SAMPLE)await fs.writeFile(process.env.MAKER_TOKEN_SAMPLE,JSON.stringify(cases));
+      const times=[];
+      for(let i=0;i<32;i++){
+        patch.patch.rotation[2]=i+1;
+        const t=performance.now();
+        const reply=await commit({base_revision,ops:[patch]});
+        if(i>=2)times.push(performance.now()-t);
+        assert.equal(reply.changed_count,100);base_revision=reply.revision;
+      }
+      times.sort((a,b)=>a-b);
+      console.log('100-linked-model family edit, warm MCP round trip incl save, 30 samples, ms', {p50:times[14],p95:times[28]});
+      const single=await commit({base_revision,ops:[{...patch,instance:'m-0-0',patch:{color:'#123456'}}]});
+      assert.equal(single.changed_count,1);
+      assert.equal((await rpc('maker_edit',{base_revision,ops:[patch]})).isError,true);
+      assert.equal((await rpc('maker_edit',{base_revision:single.revision,ops:[{...patch,patch:{script:'invalid'}}]})).isError,true);
+    }
     console.log('Native virtual MCP passed: five tools; blocked shell, URL and path; shared browser revision; foreign origin rejected.');
   }finally{
     clearTimeout(timeout);

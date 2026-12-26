@@ -2,6 +2,41 @@
 
 A Rust-first scene engine and local Three.js editor for fast, observable AI modeling. Scenes have stable object IDs, revision-checked edit batches, persistent JSON, and undo/redo within a running session. The browser uses chunked instancing and only rebuilds batches changed by an edit. It runs offline after building.
 
+## Build your own models
+
+Open **Build → Model builder**. Start from a blank design or the cargo handler. Drag the preview to orbit. Choose a part, then change size, rotation, offset and paint. Use **+ Part** to attach a child at the selected part's top. A socket is the point on the parent. A pivot is the point on the child. Coordinates run from −1 to +1 in half extents, so [0,1,0] means the middle of the top face. Offsets are in meters in the parent frame. XYZ rotations are in degrees. **Keep level** follows the socket position while keeping the part oriented in model space. **Span to** fits the local Y axis between two sockets for struts and hydraulic rods.
+
+Choose **Create and place** to store the family. Select an instance and use **Edit parts** to override its paint, dimensions, rotation or position, or switch to the entire family. Restore inherited values per part. Family edits preserve overrides. Changing the detail slider previews levels 0–4 and sets the level for new placements or the selected instance. Family-wide detail visibility comes from each part's minimum level. A family update changes all linked copies atomically. Use **Place another** or the existing pattern tool to add instances.
+
+### Compact virtual MCP calls
+
+Ask `maker_inspect` for `{"help":"model"}`, `{"help":"world"}` or `{"help":"edit"}` only when needed. Use `{"model":"*"}` for available project models, `{"model":"loader","part":"*"}` for part IDs, or supply one part name. Get the current revision before editing. Below is a complete first request to `maker_edit` on an empty project.
+
+```json
+{"base_revision":0,"ops":[
+ {"op":"define_model","id":"loader","definition":{"version":1,"nodes":[
+  {"id":"base","shape":"box","size":[2,2,2],"color":"#665544"},
+  {"id":"arm","parent":"base","shape":"box","socket":[0,1,0],"pivot":[-1,0,0],"size":[2,0.3,0.3],"color":"#ffaa22"},
+  {"id":"tip","parent":"arm","shape":"sphere","socket":[1,0,0],"size":[0.4,0.4,0.4],"color":"#445566","detail":2}
+ ]}},
+ {"op":"pattern","object":{"id":"m","prefab":"loader","position":[0,1,0]},"count":[10,10],"spacing":[5,5]}
+]}
+```
+
+Rotate every arm, recolor one tip and fork a longer machine without resending geometry.
+
+```json
+{"base_revision":1,"ops":[
+ {"op":"edit_part","model":"loader","part":"arm","patch":{"rotation":[0,0,30]}},
+ {"op":"edit_part","model":"loader","part":"tip","instance":"m-0-0","patch":{"color":"#33aacc"}},
+ {"op":"derive_model","id":"reach","source":"loader","patches":{"arm":{"size":[4,0.3,0.3]}}}
+]}
+```
+
+Set `reset:true` on an instance edit to remove that part's overrides. Use `{"op":"model_level","id":"m-0-0","level":1}` to hide the level-2 tip. A node can have `limits` as two XYZ rotation triples. A span node uses `to` and `end` for its target ID and socket. It derives its length and rotation, so leave pivot and rotation zero. Nodes must reference earlier nodes. At most 128 definitions per project, 128 nodes per definition, and existing scene and file limits apply. Redefining an ID replaces the family. Fork to a new ID to preserve it. Built-in solid prefabs of up to 128 supported parts can be forked using IDs p0, p1, etc. Patterns work for project models. Saved assemblies and the static catalog GLB exporter do not embed custom project definitions.
+
+For the implementation roadmap see [SPEEDRUN-BUILDER.md](SPEEDRUN-BUILDER.md). It includes proposed features beyond this release. For short sessions use [BUILDER-QUICK.md](BUILDER-QUICK.md).
+
 ## Generate a region
 
 Open **Build → World generator**. Preview a seed before adding the region. Wildcard cycles through forest, woodland edge, village, city and megacity using the seed modulo five. Change the color seed independently to compare paint schemes with fixed geometry. The 156 base models include geology, working harbor, civic, street, transport and vegetation assets. Variations reuse cached geometry recipes.

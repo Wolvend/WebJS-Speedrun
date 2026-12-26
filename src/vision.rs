@@ -123,7 +123,7 @@ fn render(
     let mut sources = Vec::with_capacity(objects.len());
     for o in objects {
         let parts = if o.heights.is_empty() {
-            std::borrow::Cow::Borrowed(facade::model(o)?.parts.as_slice())
+            std::borrow::Cow::Borrowed(builder::parts(o)?)
         } else {
             // Compact CPU preview of the terrain. The GPU uses the full triangular grid.
             let mut tiles = Vec::with_capacity(256);

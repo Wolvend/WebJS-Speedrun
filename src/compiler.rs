@@ -34,7 +34,7 @@ fn build(groups: &[(Chunk, Vec<&Object>)]) -> Result<Batches> {
             let (sin, cos) = o.yaw.to_radians().sin_cos();
             let mut last = "";
             let mut instances = &mut Vec::new();
-            for p in &facade::model(o)?.parts {
+            for p in builder::parts(o)? {
                 if last != p.shape {
                     last = &p.shape;
                     instances = shapes.entry(last).or_default();
@@ -82,7 +82,7 @@ pub(super) fn compile(objects: &Objects, dirty: Option<&BTreeSet<Chunk>>) -> Res
         if dirty.is_some_and(|d| !d.contains(&chunk)) {
             continue;
         }
-        parts += facade::model(o)?.parts.len();
+        parts += builder::parts(o)?.len();
         groups.entry(chunk).or_insert_with(Vec::new).push(o);
     }
     let groups: Vec<_> = groups.into_iter().collect();

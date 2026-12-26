@@ -20,7 +20,7 @@ pub(super) fn validate_library(library: &Library) -> Result<()> {
             return Err(format!("Invalid assembly '{id}'"));
         }
         let mut members = Objects::new();
-        for member in &assembly.members { insert(&mut members, member.clone())?; }
+        for member in &assembly.members { if member.resolved.is_some(){return Err("Use pattern to repeat project models".into());} insert(&mut members, member.clone())?; }
         validate_objects(&members)?;
     }
     Ok(())
