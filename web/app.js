@@ -477,11 +477,11 @@ function showCounts(){
   $('project-name').textContent=stats.project??'Scene';
   $('counts').textContent=(stats.objects??0).toLocaleString()+' objects · '+(stats.instances??0).toLocaleString()+' instances · '+(stats.batches??0)+' draw batches';
 }
-function applyBatch(key,batch){
+function applyBatch(key,batch,terrain){
   if(meshes.get(key)?.userData.signature===batch.signature)return;
   dropBatch(key);
   const glass=batch.shape==='pane';
-  const mesh=buildMesh(batch,glass?loftGlass:standard);
+  const mesh=buildMesh(batch,glass?loftGlass:standard,objects,terrain);
   mesh.castShadow=mesh.receiveShadow=!glass;
   if(key.endsWith('/decor')){
     mesh.userData.roomScale=batch.instances.reduce((s,o)=>Math.max(s,objects[o.id]?.scale||1),0);
@@ -579,7 +579,7 @@ function terrainGeometry(heights,land){
 
 // Split only the coarse triangle touching each shared edge. The lateral tiles
 // start 640 m before the fine grid, partway through a 100 m cell.
-function stitchHorizon(g,id,source){
+function stitchHorizon(g,id,source,terrain){
   const match=/^(.*)-far([013])$/.exec(id);
   const land=source[id];
   if(!match||land?.scale!==32||land.yaw||!land.mountain)return;
@@ -593,7 +593,7 @@ function stitchHorizon(g,id,source){
        tile.position[cross]!==land.position[cross]+edge*3840||
        tile.position[axis]!==land.position[axis]+640*n-(top?1280:640))continue;
     // Use the same builder for bank subdivisions, normals and baked lighting.
-    const fine=terrainGeometry(tile.heights,tile),a=fine.attributes;
+    const fine=rangeGeometry(tile.heights,tile,terrain),a=fine.attributes;
     for(let i=0;i<a.position.count;i++){
       const v=a.position.array.subarray(i*3,i*3+3);
       if(v[cross]!==-edge||a.uv.getX(i)===-2)continue;
@@ -613,7 +613,7 @@ function stitchHorizon(g,id,source){
       data.bakedSky[vertex]=a.bakedSky.array[i];
       for(let d=0;d<3;d++)data.normal[3*vertex+d]=a.normal.array[i*3+d];
     }
-    fine.dispose();
+    if(!terrain)fine.dispose();
   }
   if(!pins.size)return;
   const original=g.index.array,out=[];
@@ -636,13 +636,24 @@ function stitchHorizon(g,id,source){
   }
 }
 
-function buildMesh(batch,material,source=objects){
+// One cache per synchronous scene build. Never retain geometry across edits
+// or share GPU buffers between the live viewport and a temporary preview.
+function rangeGeometry(heights,land,terrain){
+  if(!terrain||land?.scale!==6.4||!land.mountain)return terrainGeometry(heights,land);
+  const cached=terrain.get(land);
+  if(cached)return cached;
+  const geometry=terrainGeometry(heights,land);
+  terrain.set(land,geometry);
+  return geometry;
+}
+
+function buildMesh(batch,material,source=objects,terrain){
 
   let geometry=geometries[batch.shape];
   if(batch.heights){
     const id=batch.instances[0].id;
-    geometry=terrainGeometry(batch.heights,source[id]);
-    stitchHorizon(geometry,id,source);
+    geometry=rangeGeometry(batch.heights,source[id],terrain);
+    stitchHorizon(geometry,id,source,terrain);
   }
   const mesh=new THREE.InstancedMesh(geometry,material,batch.instances.length);
   const finish=material===standard?new Float32Array(mesh.count):null;
@@ -850,7 +861,8 @@ function rebuild(w){
   stopMotion();
   revision=w.revision;objects=w.objects;stats=w.stats;
   for(const key of meshes.keys()) if(!(key in w.batches))dropBatch(key);
-  for(const [key,b] of Object.entries(w.batches))applyBatch(key,b);
+  const terrain=new Map();
+  for(const [key,b] of Object.entries(w.batches))applyBatch(key,b,terrain);
   refresh(w);
 }
 function diff(w){
@@ -861,7 +873,8 @@ function diff(w){
   for(const id of w.diff.removed)delete objects[id];
   Object.assign(objects,w.diff.objects);
   for(const key of w.diff.removed_batches)dropBatch(key);
-  for(const [key,b] of Object.entries(w.diff.batches))applyBatch(key,b);
+  const terrain=new Map();
+  for(const [key,b] of Object.entries(w.diff.batches))applyBatch(key,b,terrain);
   refresh(w);
 }
 // Reflected height fields join at exactly the same edge samples. Background
@@ -1918,7 +1931,8 @@ function previewDraft(){
       const result=await api('/api/draft',edit);
       if(version!==draftVersion)return;
       const wild=['skyline','loft'].includes(ops[0].op);
-      for(const batch of Object.values(result.batches))previewGroup.add(buildMesh(batch,wild?standard:previewMaterial,result.sources));
+      const terrain=new Map();
+      for(const batch of Object.values(result.batches))previewGroup.add(buildMesh(batch,wild?standard:previewMaterial,result.sources,terrain));
       if(wild){
         const box=new THREE.Box3().setFromObject(previewGroup);
         box.getCenter(target);
@@ -2295,8 +2309,9 @@ function drawWorld(data,op){
   const oldRatio=renderer.getPixelRatio(),previous=renderer.getSize(new THREE.Vector2());
   const copies=[],context=new THREE.Group();shot.add(context);
   try{
+    const terrain=new Map();
     for(const batch of Object.values(data.batches)){
-      const m=buildMesh(batch,standard,data.sources);
+      const m=buildMesh(batch,standard,data.sources,terrain);
       copies.push(m);shot.add(m);
       if(batch.heights)refreshVillage(m,data.sources[m.userData.ids[0]],data.sources);
     }
@@ -2916,8 +2931,9 @@ function towerCard(c,data){
   const old=renderer.getSize(new THREE.Vector2()),ratio=renderer.getPixelRatio();
   const meshes=[],box=new THREE.Box3();
   try{
+    const terrain=new Map();
     for(const batch of Object.values(data.batches)){
-      const mesh=buildMesh(batch,standard,data.sources);
+      const mesh=buildMesh(batch,standard,data.sources,terrain);
       meshes.push(mesh);shot.add(mesh);box.expandByObject(mesh);
     }
     const center=box.getCenter(new THREE.Vector3());
