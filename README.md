@@ -2,6 +2,14 @@
 
 A Rust-first scene engine and local Three.js editor for fast, observable AI modeling. Scenes have stable object IDs, revision-checked edit batches, persistent JSON, and undo/redo within a running session. The browser uses chunked instancing and only rebuilds batches changed by an edit. It runs offline after building.
 
+## Generate a region
+
+Open **Build → World generator**. Preview a seed before adding the region. Wildcard cycles through forest, woodland edge, village, city and megacity using the seed modulo five. Change the color seed independently to compare paint schemes with fixed geometry. The 144 base models include 31 new civic, street, transport and vegetation assets. Variations reuse cached geometry recipes.
+
+For virtual MCP world recipes, try `{"id":"edge","layout":"fringe","origin":[0,0,0],"cells":8,"spacing":15,"seed":41,"color_seed":68,"road_style":"main_road","curvature":0.52,"detailed":true}`. Street plans for fringe, city and megacity support auto, main_road, high_street, boulevard and highway. Curvature ranges from 0 to 1. Rust saves lane counts, interrupted marking intervals and crossing positions. The editor paints these onto the terrain. The bypass has no ramps or traffic simulation.
+
+Run `node tools/generator-smoke.cjs http://127.0.0.1:PORT` against an empty editor with Chrome and Playwright installed. Set COMMIT=1 only on a disposable project to also exercise applying the preview.
+
 ## Open the editor
 
 Build with stable Rust and Cargo.

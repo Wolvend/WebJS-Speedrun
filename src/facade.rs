@@ -4,6 +4,9 @@ use super::*;
 
 pub fn model(o: &Object) -> Result<&'static Prefab> {
     let base = prefab(&o.prefab)?;
+    if let Some(i) = o.variant {
+        return variants::selected(base, i, &o.id);
+    }
     if o.prefab != "apartment-stack" {
         return Ok(base);
     }
@@ -14,7 +17,7 @@ pub fn model(o: &Object) -> Result<&'static Prefab> {
     Ok(&SET.get_or_init(|| std::array::from_fn(|i| build(base, i)))[seed as usize % 12])
 }
 
-fn build(base: &Prefab, seed: usize) -> Prefab {
+pub(super) fn build(base: &Prefab, seed: usize) -> Prefab {
     let mut m = base.clone();
     // Trade subpixel fan grilles for larger shapes that survive video compression.
     m.parts.retain(|p| p.s[1] > 0.014);

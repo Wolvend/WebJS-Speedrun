@@ -12,6 +12,27 @@
   <div class="file"><span class="dot"></span><span id="project-name">Floodgate</span><span class="slash">/</span><span id="revision">Loading</span></div>
   <nav aria-label="Project actions"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="ai-open">AI view</button><button id="export-project">Project JSON</button><button class="accent" id="export-guides">Export guides</button></nav>
 </header>
+<dialog id="generator" aria-label="World generator">
+<div class="pane-head"><h2>World generator</h2><button id="gen-close">Cancel</button></div>
+<canvas id="gen-view" width="840" height="432"></canvas>
+<div class="gen-controls">
+<label>Landscape<select id="gen-layout"><option value="wildcard">Wildcard</option><option value="forest">Forest</option><option value="fringe">Woodland edge</option><option value="village">Village</option><option value="city">City</option><option value="megacity">Megacity</option></select></label>
+<label>Seed<input type="number" id="gen-seed" value="40" min="0" max="4294967295"></label>
+<label>Color seed<input type="number" id="gen-paint" min="0" max="4294967295" placeholder="Automatic"></label>
+<label>Density<input type="range" id="gen-density" min="20" max="100" value="90"></label>
+<label>Relief (m)<input type="number" id="gen-relief" min="0" max="40" value="9"></label>
+</div>
+<div class="gen-controls">
+<label>Cells per side<select id="gen-cells"><option>6</option><option selected>8</option><option>9</option><option>10</option><option>12</option></select></label>
+<label>Spacing (m)<input id="gen-spacing" type="number" min="9" max="26" value="15"></label>
+<label>Main street<select data-streets id="gen-style"><option value="auto">Automatic</option><option value="main_road">Main road</option><option value="high_street">High street</option><option value="boulevard">Boulevard</option><option value="highway">Highway bypass</option></select></label>
+<label>Road width (m)<input data-streets id="gen-width" type="number" min="3" max="24" placeholder="Automatic"></label>
+<label>Curvature<select data-streets id="gen-bend"><option value="0">Straight</option><option value="52" selected>Gentle</option><option value="100">Winding</option></select></label>
+<label>Extra details<input type="checkbox" checked id="gen-detail"></label>
+</div>
+<p id="gen-summary" role="status"></p>
+<div class="gen-actions"><button id="gen-prev">← Previous</button><button id="gen-next">Next →</button><button id="gen-apply" class="accent">Add region</button></div>
+</dialog>
 <dialog id="palette" aria-label="Search workspace">
   <div class="pane-head"><h2>Search workspace</h2><button id="dismiss">Close</button></div>
   <div class="query"><select id="domain" aria-label="Search in"><option>Commands</option><option>Objects</option><option>Models</option></select>

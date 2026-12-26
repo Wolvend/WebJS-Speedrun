@@ -107,3 +107,15 @@ h1,h2{font-size:15px}.library,.inspector{padding:12px;gap:8px}
 
 .scene-filter{margin:0}
 #gizmo [data-axis=yaw],#gizmo [data-axis=scale]{top:140px}
+
+#generator{background:#171922;color:#eee;border:1px solid #494859;border-radius:12px;padding:16px;width:min(740px,94vw)}
+#generator::backdrop{background:#090b11b8}
+#gen-view{width:100%;height:auto;display:block;background:#252936;border-radius:6px;margin:12px 0}
+.gen-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
+.gen-controls label{display:grid;gap:6px;font-size:12px;color:#ccc9de}
+.gen-controls input,.gen-controls select{width:100%;min-width:0;height:32px}
+.gen-actions{display:flex;gap:6px;flex-wrap:wrap}
+#gen-apply{margin-left:auto}
+#gen-summary{color:#cfceda;min-height:18px}
+
+#generator .gen-controls{margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(100px,1fr))} #generator #gen-detail{width:18px;accent-color:#a490e8} #generator #gen-view{max-height:42vh;object-fit:contain} #generator{max-height:94vh;overflow:auto}

@@ -7,6 +7,8 @@ pub enum Layout {
     City,
     Megacity,
     Forest,
+    Fringe,
+    Wildcard,
     Scatter,
 }
 #[derive(Debug, Deserialize)]
@@ -20,12 +22,17 @@ pub struct Recipe {
     #[serde(default = "unit")]
     pub(super) density: f32,
     #[serde(default)]
-    relief: f32,
+    pub(super) relief: f32,
     #[serde(default)]
     pub(super) palette: Vec<String>,
     #[serde(default)]
     heightmap: Vec<f32>,
     spacing: Option<f32>,
+    color_seed: Option<u32>,
+    curvature: Option<f32>,
+    main_width: Option<f32>,
+    road_style: Option<ecology::Style>,
+    pub(super) detailed: Option<bool>,
 }
 pub fn terrain() -> Prefab {
     let mut p = Prefab {
@@ -58,7 +65,48 @@ pub(super) fn sample(data: &[f32], n: usize, x: f32, z: f32) -> f32 {
     }
 }
 pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
+    let mut region = Objects::new();
+    let seed = r.seed;
+    let paint = r.color_seed.unwrap_or(seed);
+    generate_region(&mut region, r)?;
+    for (i, o) in region.values_mut().enumerate() {
+        if objects.contains_key(&o.id) {
+            return Err(format!("Duplicate id '{}'", o.id));
+        }
+        if o.heights.is_empty() {
+            let hue = (hash(paint, i, 876) * 12.) as u8;
+            let flip = if hash(seed, i, 654) < 0.5
+                && !matches!(
+                    o.prefab.as_str(),
+                    "avenue-light" | "crossing-signal" | "corner-grocer" | "guardrail-section"
+                ) {
+                12
+            } else {
+                0
+            };
+            o.variant = Some(hue + flip);
+        }
+    }
+    validate_objects(&region)?;
+    objects.append(&mut region);
+    Ok(())
+}
+fn generate_region(objects: &mut Objects, mut r: Recipe) -> Result<()> {
     use Layout::*;
+    if matches!(r.layout, Wildcard) {
+        r.layout = match r.seed % 5 {
+            0 => Forest,
+            1 => Fringe,
+            2 => Village,
+            3 => City,
+            _ => Megacity,
+        };
+    }
+    let fringe = matches!(r.layout, Fringe);
+    if fringe && (r.cells < 5 || !r.palette.is_empty()) {
+        return Err("Fringe needs at least five cells and its mixed palette".into());
+    }
+    let natural = matches!(r.layout, Forest) && r.palette.is_empty();
     let rural = matches!(r.layout, Forest | Scatter);
     let spacing = r.spacing.unwrap_or(if rural { 6. } else { 16. });
     let width = spacing * r.cells as f32;
@@ -69,6 +117,8 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
         || !range(r.density, 0.01, 1.)
         || !range(r.relief, 0., 250.)
         || !range(spacing, 1., 100.)
+        || r.curvature.is_some_and(|v| !range(v, 0., 1.))
+        || r.main_width.is_some_and(|v| !range(v, 3., 24.))
         || r.palette.len() > 32
         || (!r.heightmap.is_empty()
             && (!(2..=65).contains(&n)
@@ -84,7 +134,8 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
             "village-cottage",
             "corner-shop",
         ],
-        City => &[
+        Wildcard => unreachable!(),
+        City | Fringe => &[
             "row-house",
             "apartment-stack",
             "corner-shop",
@@ -125,6 +176,15 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
             } else {
                 0.
             };
+            if natural || fringe {
+                let falloff = if fringe {
+                    (1.25 - x * 1.9).clamp(0.13, 1.)
+                } else {
+                    1.
+                };
+                map.push(h + r.relief * ecology::relief(r.seed, x, z) * falloff);
+                continue;
+            }
             map.push(
                 h + r.relief
                     * (0.46 * (x * 6. + phase).sin() * (z * 5. - phase).cos()
@@ -133,19 +193,59 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
             );
         }
     }
+    let urban = matches!(r.layout, City | Megacity | Fringe);
+    let edge = if fringe { r.cells / 2 } else { 0 };
+    use ecology::Style;
+    let style = match r.road_style.unwrap_or_default() {
+        Style::Auto if matches!(r.layout, Megacity) || r.cells >= 10 => Style::Boulevard,
+        Style::Auto if fringe => Style::MainRoad,
+        Style::Auto => Style::HighStreet,
+        style => style,
+    };
+    let highway = urban && matches!(style, Style::Highway);
+    if highway && (spacing < 15. || r.cells - edge < 4) {
+        return Err("Highway requires 15 m spacing and four urban columns".into());
+    }
+    let curve = r.curvature.unwrap_or(0.52);
+    if urban {
+        terrain.roads = roads::plan(r.cells, edge, r.seed, spacing, r.main_width, style, curve);
+        roads::grade(&mut map, &terrain.roads, width);
+    }
+    if natural || fringe {
+        let fraction = if fringe {
+            edge as f32 / r.cells as f32
+        } else {
+            1.
+        };
+        terrain.woodland = Some(fraction);
+        terrain.color = Some("#647949".into());
+        if natural {
+            ecology::forest(objects, &r, &map, width, fraction, &terrain.roads)?;
+            terrain.heights = map.iter().map(|v| v / terrain.scale).collect();
+            insert(objects, terrain)?;
+            return validate_objects(objects).map(|_| ());
+        }
+    }
     let village = matches!(r.layout, Village);
     terrain.village = village;
-    if village && (56.0..=256.0).contains(&width) && r.cells<=16 {
-        return settlement::grow(objects,&r,terrain,map,width,&palette);
+    if village && (56.0..=256.0).contains(&width) && r.cells <= 16 {
+        return settlement::grow(objects, &r, terrain, map, width, &palette);
     }
     let mut greenery = Vec::new();
     let mut count = 0;
     for j in 0..r.cells {
         for i in 0..r.cells {
+            if i < edge {
+                continue;
+            }
             let rand = |s| hash(r.seed ^ s, i, j);
             let radius = ((i as f32 + 0.5) / r.cells as f32 - 0.5)
                 .hypot((j as f32 + 0.5) / r.cells as f32 - 0.5);
-            let road = !rural && (i % 6 == 3 || if village { j % 3 == 1 } else { j % 5 == 2 });
+            let road = if urban {
+                (highway && i + 1 == r.cells) || (i - edge) % 5 == 2 || j % 3 == 1
+            } else {
+                village && (i % 6 == 3 || j % 3 == 1)
+            };
             if village && r.palette.is_empty() && spacing >= 10. && r.cells <= 16 {
                 // Plant on the verges and leave the intersection sightlines open.
                 if j % 3 == 1 && i % 6 != 3 {
@@ -176,10 +276,32 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
                 continue;
             }
             let spread = if rural || park { 0.61 } else { 0.09 };
-            let x = (i as f32 + 0.5 + spread * (rand(2) - 0.5)) / r.cells as f32;
+            let mut x = (i as f32 + 0.5 + spread * (rand(2) - 0.5)) / r.cells as f32;
             let z = (j as f32 + 0.5 + spread * (rand(3) - 0.5)) / r.cells as f32;
+            if urban && (i - edge).abs_diff(2) == 1 {
+                x += roads::bend(r.seed, z, curve) * 0.72 / r.cells as f32;
+            }
             let y = sample(&map, 33, x, z);
-            let kind = if park {
+            let central = (i - edge).abs_diff(2) <= 1 && j % 9 <= 2;
+            let kind = if urban && r.palette.is_empty() && !park && j == 0 && i == edge {
+                "town-library"
+            } else if urban && r.palette.is_empty() && !park && j == 3 && i == edge {
+                "fire-station"
+            } else if urban && r.palette.is_empty() && !park && central {
+                if matches!(r.layout, Megacity) {
+                    "arcology"
+                } else {
+                    if j == 0 {
+                        "market-hall"
+                    } else if i == edge + 1 {
+                        "corner-grocer"
+                    } else {
+                        "terrace-cafe"
+                    }
+                }
+            } else if urban && r.palette.is_empty() && !park && fringe && i == edge {
+                "village-cottage"
+            } else if park {
                 "small-tree"
             } else {
                 palette[(rand(4) * palette.len() as f32) as usize]
@@ -195,8 +317,16 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
             );
             o.yaw = if rural {
                 360. * rand(5)
-            } else if village {
-                if j % 3 == 0 { 180. } else { 0. }
+            } else if village || urban {
+                if urban && !central && i == edge + 1 {
+                    -90.
+                } else if urban && !central && i == edge + 3 {
+                    90.
+                } else if j % 3 == 0 {
+                    180.
+                } else {
+                    0.
+                }
             } else if j % 5 == 1 {
                 180.
             } else if j % 5 == 3 {
@@ -210,7 +340,18 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
             o.position = [0.; 3];
             let (lo, hi) = bounds(&o)?;
             o.position = site;
-            let fit = spacing * (if rural { 0.62 } else { 0.89 })
+            let fit = spacing
+                * (if rural {
+                    0.62
+                } else if urban {
+                    if (i - edge).abs_diff(2) == 1 {
+                        0.68 - curve * 0.14
+                    } else {
+                        0.70
+                    }
+                } else {
+                    0.89
+                })
                 / (hi[0] - lo[0]).max(hi[2] - lo[2]).max(0.001);
             o.scale = (if rural {
                 0.64 + rand(6) * 0.7
@@ -241,6 +382,19 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
     }
     if count == 0 {
         return Err("No occupied sites. Increase density or cells.".into());
+    }
+    if fringe {
+        ecology::forest(
+            objects,
+            &r,
+            &map,
+            width,
+            terrain.woodland.unwrap(),
+            &terrain.roads,
+        )?;
+    }
+    if urban && r.detailed.unwrap_or(true) && spacing >= 9. && r.palette.is_empty() {
+        ecology::furnish(objects, &r, &map, &terrain.roads, width)?;
     }
     // Use the final leveled terrain for all verge roots.
     for (k, (x, z, kind, scale)) in greenery.into_iter().enumerate() {
@@ -297,4 +451,36 @@ fn translated_sites_do_not_collapse() {
         boxes.push((lo, hi));
     }
     assert!(boxes.len() > 25);
+}
+
+#[test]
+fn paint_keeps_geometry() {
+    let make = |color| {
+        let mut objects = Objects::new();
+        generate(
+            &mut objects,
+            serde_json::from_value(
+                json!({"id":"town","origin":[0,0,0],"layout":"city","cells":8,"seed":43,"color_seed":color}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        objects
+    };
+    let a = make(15);
+    let b = make(27);
+    assert_ne!(a, b);
+    for (id, obj) in a {
+        let other = &b[&id];
+        assert_eq!(bounds(&obj).unwrap(), bounds(other).unwrap());
+        let geometry = |o: &Object| {
+            facade::model(o)
+                .unwrap()
+                .parts
+                .iter()
+                .map(|p| (p.p, p.r, p.s))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(geometry(&obj), geometry(other));
+    }
 }

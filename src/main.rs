@@ -19,6 +19,17 @@ mod people;
 mod world;
 mod settlement;
 mod garden;
+mod ecology;
+mod variants;
+mod civic;
+mod mobility;
+mod wilds;
+mod roads;
+mod woodland;
+mod understory;
+mod streetscape;
+mod riparian;
+mod mainstreet;
 mod neighborhood;
 use compiler::compile;
 
@@ -44,6 +55,14 @@ fn catalog() -> &'static [Prefab] {
         for model in &mut models {props::refine(model);architecture::refine(model);people::refine(model);}
         models.extend(neighborhood::models());
         models.extend(garden::models());
+        models.extend(woodland::models());
+        models.extend(understory::models());
+        models.extend(streetscape::models());
+        models.extend(riparian::models());
+        models.extend(mainstreet::models());
+        models.extend(civic::models());
+        models.extend(mobility::models());
+        models.extend(wilds::models());
         models.push(world::terrain());
         models
     })
@@ -63,6 +82,9 @@ struct Object {
     #[serde(default)] yaw: f32,
     #[serde(default = "unit")] scale: f32,
     #[serde(default)] color: Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] variant:Option<u8>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] roads:Vec<ecology::Street>,
+    #[serde(default,skip_serializing_if="Option::is_none")] woodland:Option<f32>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] routes:Vec<Vec<[f32;2]>>,
     #[serde(default,skip_serializing_if="std::ops::Not::not")] village:bool,
     #[serde(default,skip_serializing_if="Option::is_none")] streets:Option<usize>,
@@ -70,7 +92,7 @@ struct Object {
 }
 impl Object {
     fn new(id: &str, name: &str, position: V) -> Self {
-        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None, routes:vec![], village:false, streets:None, heights:vec![] }
+        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None, variant:None, roads:vec![], woodland:None, routes:vec![], village:false, streets:None, heights:vec![] }
     }
 }
 
@@ -147,7 +169,7 @@ enum Op {
         pivot: Option<V>,
     },
     Add { object: Object },
-    Set { id: String, position: Option<V>, yaw: Option<f32>, scale: Option<f32>, color: Option<String> },
+    Set { id: String, variant:Option<u8>, position: Option<V>, yaw: Option<f32>, scale: Option<f32>, color: Option<String> },
     Remove { id: String },
     Duplicate { id: String, new_id: String, offset: V },
     Pattern { object: Object, count: [usize;2], spacing: [f32;2] },
@@ -180,6 +202,7 @@ fn validate_objects(objects:&Objects)->Result<usize> {
         if !valid_id(key)||key!=&o.id {return Err("IDs must be unique, short, and alphanumeric with - or _".into());}
         if !o.position.iter().all(|x|range(*x,-32768.,32768.)) || !range(o.yaw,-36000.,36000.) || !range(o.scale,0.02,100.) {return Err(format!("Invalid transform for {key}"));}
         if o.color.as_deref().is_some_and(|s|!valid_color(s)){return Err(format!("Invalid hex color for {key}"));}
+        if (!o.roads.is_empty()||o.woodland.is_some()) && (o.heights.is_empty()||!ecology::valid(&o.roads)||o.woodland.is_some_and(|f|!range(f,0.,1.))){return Err("Invalid region features".into());}
         if !o.routes.is_empty() && (!o.village||o.streets.is_none()||o.routes.len()>8||o.routes.iter().any(|l|!(2..=65).contains(&l.len())||l.iter().flatten().any(|v|!range(*v,0.,1.)))){return Err("Invalid street routes".into());}
         if o.streets.is_some_and(|n|o.heights.is_empty()||!(1..=48).contains(&n)){return Err("Invalid street grid".into());}
         if !o.heights.is_empty(){
@@ -271,8 +294,9 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
             }
         }
         Op::Add{object}=>insert(objects,object)?,
-        Op::Set{id,position,yaw,scale,color}=>{
+        Op::Set{id,position,yaw,scale,color,variant}=>{
             let o=find_mut(objects,&id)?;
+            if let Some(v)=variant{o.variant=Some(v);}
             if let Some(v)=position {o.position=v;}
             if let Some(v)=yaw {o.yaw=v;}
             if let Some(v)=scale {o.scale=v;}
@@ -582,7 +606,7 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
                 .filter(|(id,o)|state.project.objects.get(id)!=Some(o)).collect();
             let parts=validate_objects(&changed)?;
             if parts>24000 {return Err("Preview exceeds 24,000 primitives".into());}
-            Ok(json!({"batches":compile(&changed,None)?,"objects":changed.len(),"parts":parts}))
+            Ok(json!({"batches":compile(&changed,None)?,"objects":changed.len(),"parts":parts,"sources":changed}))
         });
         match result {
             Ok(data)=>json_response(req,200,data),
@@ -700,7 +724,7 @@ mod tests{
     use super::*;
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
-        assert_eq!(catalog().len(),113);
+        assert_eq!(catalog().len(),144);
         for (id,kit) in library::kits(){
             assert!(!kit.members.is_empty());
             let mut project=Project::empty();
@@ -743,7 +767,7 @@ mod tests{
         check(&state);
         let old_pointer = state.batches.values().find(|b| b.chunk == (10, 10)).unwrap().instances.as_ptr();
         let moved = state.edit(Edit { base_revision: 1, ops: vec![Op::Set {
-            id: "moving".into(), position: Some([0., 1., 33.]), yaw: Some(37.),
+            id: "moving".into(), variant:None, position: Some([0., 1., 33.]), yaw: Some(37.),
             scale: Some(2.), color: Some("#224466".into()),
         }] }).unwrap();
         check(&state);

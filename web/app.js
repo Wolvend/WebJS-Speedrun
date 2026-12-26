@@ -117,7 +117,21 @@ standard.onBeforeCompile=shader=>{
       float stain=pow(streak,3.)*(.5+.5*sin(worldPoint.y*1.7+u));
       diffuseColor.rgb*=1.-.21*stain-.24*exp(-seam*10.);
     }
-    if(surface< -199.){
+    if(surface< -299.){
+      #ifdef USE_MAP
+        vec3 cover=texture2D(map,vMapUv).rgb;
+        vec2 p=worldPoint.xz;
+        float m=fieldNoise(p*.16)+.46*fieldNoise(p*.65+27.);
+        if(detail)m+=.23*fieldNoise(p*3.7);
+        vec3 meadow=mix(vec3(.074,.102,.034),vec3(.29,.31,.115),clamp(.48+m,0.,1.));
+        vec3 soil=mix(meadow,vec3(.093,.072,.041),clamp(cover.b*(.56-.7*m),0.,1.));
+        vec3 block=mix(vec3(.21,.197,.164),soil,cover.b);
+        vec3 street=mix(vec3(.33,.314,.277),vec3(.075,.079,.077),smoothstep(.39,1.,cover.r));
+        vec3 groundTone=mix(mix(block,street,smoothstep(.0,.36,cover.r)),vec3(.34,.244,.136),cover.g*(1.-cover.r));
+        groundTone=mix(groundTone,vec3(.86,.80,.64),cover.r*cover.g);
+        diffuseColor.rgb=mix(groundTone,vec3(.86,.53,.08),cover.r*cover.b)*(1.+.14*m);
+      #endif
+    }else if(surface< -199.){
       #ifdef USE_MAP
         vec3 roadMask=texture2D(map,vMapUv).rgb;
         float a=worldPoint.x,b=worldPoint.z;
@@ -289,7 +303,7 @@ function applyBatch(key,batch){
   mesh.castShadow=mesh.receiveShadow=true;
   root.add(mesh);meshes.set(key,mesh);
 }
-function buildMesh(batch,material){
+function buildMesh(batch,material,source=objects){
 
   let geometry=geometries[batch.shape];
   if(batch.heights){
@@ -327,8 +341,9 @@ function buildMesh(batch,material){
     matrices.updateMatrix();
     mesh.setMatrixAt(i,matrices.matrix);mesh.setColorAt(i,color.set(o.color));
     if(finish){
-      const type=objects[o.id]?.prefab;
-      if(batch.heights && objects[o.id]?.streets)finish[i]=objects[o.id].routes?.length?-210:(objects[o.id].village?-100:-10)-objects[o.id].streets;
+      const type=source[o.id]?.prefab;
+      if(batch.heights && (source[o.id]?.roads||source[o.id]?.woodland))finish[i]=-310;
+      else if(batch.heights && source[o.id]?.streets)finish[i]=source[o.id].routes?.length?-210:(source[o.id].village?-100:-10)-source[o.id].streets;
       else if(type==='water-plane' && !o.r[0] && !o.r[2]){
         finish[i]=-1;waterY=o.p[1]+o.s[1]/2;
       }else if((type==='apartment-stack'||type==='twin-tower') && o.color==='#5e8a9a'){
@@ -348,10 +363,10 @@ function buildMesh(batch,material){
   return mesh;
 }
 // A small mask per village follows actual door positions, including deletions.
-function refreshVillage(mesh,land){
+function refreshVillage(mesh,land,source=objects){
   if(mesh.material===standard){
     const surface=document.createElement('canvas');
-    surface.width=surface.height=Math.min(1024,Math.max(128,land.streets*80));
+    surface.width=surface.height=land.roads?Math.min(1536,Math.max(512,Math.ceil(land.scale*1000))):Math.min(1024,Math.max(128,(land.streets||8)*80));
     mesh.material=standard.clone();
     mesh.material.onBeforeCompile=standard.onBeforeCompile;
     mesh.material.map=new THREE.CanvasTexture(surface);
@@ -360,6 +375,28 @@ function refreshVillage(mesh,land){
   const n=map.image.width,size=100*land.scale,cell=n/land.streets;
   ctx.fillStyle='black';ctx.fillRect(0,0,n,n);
   ctx.strokeStyle='white';ctx.lineWidth=Math.max(1,n*1.24/size);ctx.lineCap='round';
+  if(land.roads||land.woodland){
+    // Blue stores woodland cover. Red and green encode paved and dirt surfaces.
+    const edge=(land.woodland||0)*n;
+    const wash=ctx.createLinearGradient(edge-0.12*n,0,edge+0.02*n,0);
+    wash.addColorStop(0,'#0000ff');wash.addColorStop(1,'#000000');
+    ctx.fillStyle=land.woodland===1?'#0000ff':land.woodland?wash:'black';
+    ctx.fillRect(0,0,n,n);
+    ctx.lineJoin='round';
+    ctx.lineCap='butt';
+    for(const shoulder of [true,false]){
+      for(const {kind,points,width} of land.roads||[]){
+        const border=kind==='trail'?.14:kind==='alley'?.18:kind==='highway'?1.1:Math.min(2.1,cell*size/n*.15);
+        ctx.beginPath();for(const [x,z] of points)ctx.lineTo(x*n,z*n);
+        ctx.lineWidth=Math.max(1,(width+(shoulder?border*2:0))*n/size);
+        ctx.strokeStyle=kind==='trail'?'#00ff00':shoulder?'#630000':kind==='alley'?'#b40000':'#ff0000';
+        ctx.stroke();
+      }
+    }
+    for(const road of land.roads||[])paintStreet(ctx,road,n,size);
+    map.needsUpdate=true;
+    return;
+  }
   const routes=land.routes;
   if(routes){
     ctx.lineJoin='round';
@@ -367,12 +404,13 @@ function refreshVillage(mesh,land){
   }
   const prefix=land.id.slice(0,-6);
   const a=land.yaw*degrees;
-  for(const id of Object.keys(objects).filter(id=>id.startsWith(prefix)).sort()){
-    const o=objects[id];
+  for(const id of Object.keys(source).filter(id=>id.startsWith(prefix)).sort()){
+    const o=source[id];
     const match=/^(\d+)-(\d+)$/.exec(o.id.slice(prefix.length));
     if(!match)continue;
     const entrance={'village-cottage':[-1.66,-4.22],'corner-shop':[3,-2.5],'courtyard-house':[0,-4.4],'row-house':[-1.3,-4]}[o.prefab];
     if(!entrance)continue;
+    if(o.variant>=12)entrance[0]*=-1;
     const angle=o.yaw*degrees;
     const x=o.position[0]-land.position[0]+o.scale*(Math.cos(angle)*entrance[0]+Math.sin(angle)*entrance[1]);
     const z=o.position[2]-land.position[2]+o.scale*(Math.cos(angle)*entrance[1]-Math.sin(angle)*entrance[0]);
@@ -437,7 +475,7 @@ function refresh(w){
   for(const mesh of meshes.values()){
     if(!mesh.userData.terrain)continue;
     const land=objects[mesh.userData.ids[0]];
-    if(land.village)refreshVillage(mesh,land);
+    if(land.village||land.roads||land.woodland)refreshVillage(mesh,land);
     const r=50*land.scale;
     region.expandByPoint(new THREE.Vector3(land.position[0]-r,land.position[1],land.position[2]-r));
     region.expandByPoint(new THREE.Vector3(land.position[0]+r,land.position[1],land.position[2]+r));
@@ -907,7 +945,7 @@ $('properties').onsubmit=e=>{
 $('command-form').onsubmit=e=>{e.preventDefault();run(()=>command($('command').value));};
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>preset(b.dataset.view);
 window.addEventListener('keydown',e=>{
-  if($('palette').open||$('selection-menu').matches(':popover-open'))return;
+  if($('generator').open||$('palette').open||$('selection-menu').matches(':popover-open'))return;
   if(e.key==='Escape'&&document.querySelector('#menus details[open]')){closeMenus();return;}
   if(e.key==='Escape'&&document.body.classList.contains('focused')){document.body.classList.remove('focused');return;}
   if(e.key==='Escape'){resetTools();cancelPlacement();closePanel();return;}
@@ -1220,6 +1258,7 @@ const actions={
     ['Remove selection',remove,()=>!selected]
   ],
   Build:[
+    ['World generator',openGenerator],
     ['Place model',()=>openSearch('Models')],
     ['Save selection as assembly',()=>$('group-save').click(),()=>!selected],
     ['Select all matching objects',selectFiltered],
@@ -1503,3 +1542,140 @@ function selectFiltered(){
   select(matches.at(-1).id,true);
 }
 $('select-matches').onclick=selectFiltered;
+
+// Render an isolated draft with the editor's renderer. Never mutate the project on browse.
+let worldTicket=0,worldDraft,worldTimer;
+function openGenerator(){
+  $('generator').showModal();queueWorld();
+}
+function drawWorld(data,op){
+  const out=$('gen-view'),ctx=out.getContext('2d');
+  const shot=new THREE.Scene(),eye=new THREE.PerspectiveCamera(44,out.width/out.height,.1,2000);
+  const origin=new THREE.Vector3(...op.origin);
+  const span=data.sources[op.id+'-ground'].scale*100;
+  eye.position.set(-.46,.74,-.95).multiplyScalar(span).add(origin);
+  eye.lookAt(origin);
+  shot.background=new THREE.Color('#b5c8cf');
+  shot.fog=new THREE.FogExp2('#b5c8cf',.22/span);
+  const sun=new THREE.DirectionalLight('#ffdaa3',3.65);
+  sun.position.set(-28,32,-15);
+  shot.add(sun,new THREE.HemisphereLight('#c2dfff','#8d8090',1.38));
+  const oldRatio=renderer.getPixelRatio(),previous=renderer.getSize(new THREE.Vector2());
+  const copies=[];
+  try{
+    for(const batch of Object.values(data.batches)){
+      const m=buildMesh(batch,standard,data.sources);
+      copies.push(m);shot.add(m);
+      if(batch.heights)refreshVillage(m,data.sources[m.userData.ids[0]],data.sources);
+    }
+    renderer.setPixelRatio(1);renderer.setSize(out.width,out.height,false);
+    renderer.render(shot,eye);
+    ctx.drawImage(renderer.domElement,0,0);
+  }finally{
+    for(const m of copies){
+      if(m.material!==standard){m.material.map.dispose();m.material.dispose();}
+      m.geometry.dispose();m.dispose();
+    }
+    renderer.setPixelRatio(oldRatio);renderer.setSize(previous.x,previous.y,false);
+    renderer.shadowMap.needsUpdate=true;invalidate();
+  }
+}
+function queueWorld(){
+  const ticket=++worldTicket;
+  clearTimeout(worldTimer);worldDraft=null;
+  $('gen-apply').disabled=true;
+  const summary=$('gen-summary');
+  summary.textContent='Growing preview…';
+  worldTimer=setTimeout(async()=>{
+    try{
+      const seed=$('gen-seed').valueAsNumber,relief=$('gen-relief').valueAsNumber;
+      if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isFinite(relief)||relief<0||relief>40)throw Error('Check the seed and relief.');
+      const layout=$('gen-layout').value;
+      const type=layout==='wildcard'?['forest','fringe','village','city','megacity'][seed%5]:layout;
+      const id=unique('region'),cells=+$('gen-cells').value;
+      const urban=['city','fringe','megacity'].includes(type);
+      const road_style=$('gen-style').value;
+      const spacing=+$('gen-spacing').value;
+      const span=cells*spacing;
+      for(const el of document.querySelectorAll('[data-streets]'))el.disabled=!urban;
+      if(urban&&road_style==='highway'&&(spacing<15||type==='fringe'&&cells<7))throw Error('For a highway choose at least 15 m spacing and 7 cells on a woodland edge.');
+      let left=-span/2;
+      for(const obj of Object.values(objects)){
+        const b=boundsOf(obj.id);if(b)left=Math.max(left,b.max.x+4);
+      }
+      const op={op:'generate',layout,id,seed,color_seed:$('gen-paint').value===''?undefined:+$('gen-paint').value,cells,spacing,relief,detailed:$('gen-detail').checked,
+        ...(urban?{road_style,curvature:+$('gen-bend').value/100,main_width:+$('gen-width').value||undefined}:{}),density:+$('gen-density').value/100,origin:[left+span/2,0,0]};
+      const edit={base_revision:revision,ops:[op]};
+      const data=await api('/api/draft',edit);
+      if(ticket!==worldTicket)return;
+      drawWorld(data,op);
+      worldDraft=edit;$('gen-apply').disabled=false;
+      const main=data.sources[id+'-ground'].roads?.find(l=>l.kind==='highway')||data.sources[id+'-ground'].roads?.find(l=>l.points[0][1]===0);
+      const roadInfo=main?main.kind.replace('_',' ')+' · '+main.width.toFixed(1)+' m · '+main.lanes+' lanes':null;
+      summary.textContent=[type==='fringe'?'Woodland edge':type[0].toUpperCase()+type.slice(1),span+' m across',roadInfo,data.objects+' objects',Object.keys(objects).length?'Adds east of the scene':'New region'].filter(Boolean).join(' · ');
+    }catch(e){if(ticket===worldTicket)summary.textContent=e.message;}
+  },100);
+}
+for(const field of document.querySelectorAll('.gen-controls input,.gen-controls select'))field.oninput=queueWorld;
+for(const [key,delta] of [['prev',-1],['next',1]]){
+  $('gen-'+key).onclick=()=>{
+    $('gen-seed').value=($('gen-seed').valueAsNumber+delta)>>>0;queueWorld();
+  };
+}
+$('gen-close').onclick=()=>$('generator').close();
+$('generator').onclose=()=>{worldTicket++;clearTimeout(worldTimer);worldDraft=null;};
+$('gen-apply').onclick=async()=>{
+  if(!worldDraft)return;
+  const edit=worldDraft;worldDraft=null;
+  $('gen-apply').disabled=true;
+  try{
+    await perform('edit',edit.ops,edit.base_revision);
+    $('generator').close();select(edit.ops[0].id+'-ground');frame();
+  }catch(e){$('gen-summary').textContent=e.message+' Change a setting to preview again.';}
+};
+
+// Rust supplies lane count, clear runs and crossing stations in region space.
+// Rasterize once into the ground mask, never as per-frame decal meshes.
+function paintStreet(ctx,road,n,meters){
+  const {points,kind,lanes,width,crossings,runs}=road;
+  if(!lanes||kind==='alley')return;
+  const vertical=points[0][1]===0 && points.at(-1)[1]===1;
+  const unit=n/meters;
+  function center(t){
+    if(!vertical)return [n*t,n*points[0][1]];
+    const v=t*(points.length-1),i=Math.min(points.length-2,Math.floor(v));
+    return [(points[i][0]+(points[i+1][0]-points[i][0])*(v-i))*n,n*t];
+  }
+  const white='#ffff00',amber='#ff00ff';
+  ctx.save();ctx.lineCap='butt';
+  for(const [a,b] of runs){
+    function stripe(offset,thickness,color,dashed){
+      const steps=vertical?Math.max(1,Math.ceil((b-a)*48)):1;
+      ctx.beginPath();
+      for(let k=0;k<=steps;k++){
+        const [x,y]=center(a+(b-a)*k/steps);
+        ctx.lineTo(x+(vertical?offset*unit:0),y+(vertical?0:offset*unit));
+      }
+      ctx.lineWidth=Math.max(1.25,thickness*unit);
+      ctx.strokeStyle=color;ctx.setLineDash(dashed?[2.6*unit,3.4*unit]:[]);ctx.stroke();
+    }
+    if(lanes===4){
+      for(const sign of [-1,1]){
+        stripe(sign*.19,.14,amber,false);
+        stripe(sign*width*.25,.15,white,true);
+        stripe(sign*(width*.5-.23),.14,white,false);
+      }
+    }else if(lanes===2&&kind!=='residential')stripe(0,.15,amber,true);
+  }
+  for(const [t,sign] of crossings){
+    const [x,y]=center(t);
+    const [dx,dy]=center(Math.min(1,t+.001));
+    ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(dy-y,dx-x));ctx.scale(unit,unit);
+    ctx.fillStyle=white;
+    const bars=Math.max(3,Math.floor(width/.82)),step=width/bars;
+    for(let i=0;i<bars;i++)ctx.fillRect(-.96,-width/2+(i+.25)*step,1.92,step*.5);
+    if(!vertical&&lanes>1)ctx.fillRect(sign*1.85-.16,sign>0?-width/2+.14:.1,.32,width*.5-.24);
+    ctx.restore();
+  }
+  ctx.restore();
+}

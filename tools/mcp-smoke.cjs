@@ -38,7 +38,7 @@ async function run(){
       ['maker_edit',{base_revision:0,ops:[{op:'read_file',path:'elsewhere'}]}]
     ])assert.equal((await rpc(name,args)).isError,true);
     assert.equal(data(await rpc('maker_inspect',{})).revision,0);
-    for(const layout of ['village','forest','city','megacity','scatter']){
+    for(const layout of ['village','forest','fringe','wildcard','city','megacity','scatter']){
       const reply=await rpc('maker_edit',{base_revision:0,dry_run:true,view:'iso',ops:[{op:'generate',layout,id:'region',origin:[0,0,0],seed:93,cells:5,relief:7}]});
       assert.equal(reply.isError,false,JSON.stringify(reply.content[0]).slice(0,250));
       assert.equal(reply.content[1].type,'image');
