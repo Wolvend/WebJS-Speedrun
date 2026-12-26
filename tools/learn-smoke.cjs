@@ -26,6 +26,9 @@ const assert=require('node:assert/strict');
    await p.getByText('Reroll rooms',{exact:true}).nth(1).click();
    await p.getByText('Rooms · 43',{exact:true}).waitFor();
    await p.locator('#explore').screenshot({path:'artifacts/floor-plans.png'});
+   await p.getByRole('button',{name:'Prefer these rooms',exact:true}).click();
+   await p.getByText('Preference saved',{exact:true}).waitFor();
+   assert.equal((await project()).room_taste.votes,1);
    await p.locator('#studies').getByText('Tower',{exact:true}).first().click();
  }
  await p.getByText('Prefer',{exact:true}).nth(1).click();
@@ -36,7 +39,7 @@ const assert=require('node:assert/strict');
  await p.reload();await open();
  await p.locator('#explore').screenshot({path:'artifacts/'+(towers?'tower':'choice')+'-after.png'});
  await p.locator('#studies').getByText('Build',{exact:true}).first().click();
- await p.waitForFunction(()=>speedrunMaker.readState().revision===2);
+ await p.waitForFunction(n=>speedrunMaker.readState().revision===n,towers?3:2);
  const state=await project();assert.equal(state[key].votes,2);
  assert.ok(Object.keys(state.objects).length>3);
  console.log('Built',Object.keys(state.objects).length);

@@ -17,7 +17,45 @@ fn features(seed: u32, i: usize) -> [f32; 5] {
     let u = |j| world::hash(seed, i + 37, j) * 2. - 1.;
     [u(1), u(2), u(3), u(4), if u(5) > 0. { 1. } else { -1. }]
 }
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct RoomVote {
+    winner: u32,
+    loser: u32,
+}
+fn furniture(seed: u32) -> [f32; 5] {
+    let n = loft::mix(seed) as usize;
+    let (palette, width, doors) = circulation::furnishing(n);
+    [
+        if n % 3 == 0 { 1. } else { 0. },
+        if n % 3 == 1 { 1. } else { 0. },
+        palette as f32 - 1.,
+        (width - 0.96) / 0.12,
+        (doors[0] - doors[1]).abs() / 0.6 - 1.,
+    ]
+}
 impl Taste {
+    pub fn rooms(&mut self, v: RoomVote) -> Result<()> {
+        let a = furniture(v.winner);
+        let b = furniture(v.loser);
+        if a == b {
+            return Err("Choose two distinct furnished layouts".into());
+        }
+        self.adjust(a, b)
+    }
+    fn room_seed(&self, seed: u32) -> u32 {
+        if self.votes == 0 {
+            return seed;
+        }
+        (0..24)
+            .map(|i| seed.wrapping_add(i))
+            .max_by(|a, b| {
+                self.score(furniture(*a))
+                    .total_cmp(&self.score(furniture(*b)))
+            })
+            .unwrap()
+    }
+
     fn top(&self, seed: u32) -> [usize; 3] {
         let mut ids: Vec<_> = (0..23).collect();
         ids.sort_by_cached_key(|&i| {
@@ -34,6 +72,9 @@ impl Taste {
         }
         let a = features(v.seed, v.winner);
         let b = features(v.seed, v.loser);
+        self.adjust(a, b)
+    }
+    fn adjust(&mut self, a: [f32; 5], b: [f32; 5]) -> Result<()> {
         let step = 0.45 / (1. + (self.score(a) - self.score(b)).exp());
         for i in 0..5 {
             self.weights[i] = (self.weights[i] * 0.995 + step * (a[i] - b[i])).clamp(-4., 4.)
@@ -61,7 +102,7 @@ pub fn choices(p: &Project, q: Query, preview: bool) -> Result<Value> {
         let mut picks = vec![];
         for index in p.architecture_taste.top(q.seed) {
             let [height, base, crown, turn, hand] = features(q.seed, index);
-            let op = json!({"op":"loft","id":q.id,"position":q.origin,"seed":q.seed,
+            let op = json!({"op":"loft","id":q.id,"position":q.origin,"seed":q.seed,"room_seed":if index==23{q.seed}else{p.room_taste.room_seed(q.seed)},
                 "density":0.55+height*0.43,"profile":[((base+1.)*4.).round() as u8,((crown+1.)*4.).round() as u8],
                 "twist":((turn+1.)*65.).round()*hand});
             let Op::Loft(recipe) = serde_json::from_value(op.clone()).map_err(|e| e.to_string())?
@@ -72,7 +113,7 @@ pub fn choices(p: &Project, q: Query, preview: bool) -> Result<Value> {
             picks.push(json!({"index":index,"op":op,"parts":estimate["parts"],"plates":estimate["plates"]}));
         }
         return Ok(
-            json!({"revision":p.revision,"votes":p.architecture_taste.votes,"seed":q.seed,"choices":picks}),
+            json!({"revision":p.revision,"room_votes":p.room_taste.votes,"votes":p.architecture_taste.votes,"seed":q.seed,"choices":picks}),
         );
     }
     let text = q.text.as_deref().unwrap_or("a lake between two cities");
@@ -230,4 +271,29 @@ fn short_tower_votes_transfer_to_new_batches() {
     );
     assert!(total < baseline * 0.6);
     assert_eq!(project.taste.top(42), lake);
+}
+
+#[test]
+fn learns_compact_furniture() {
+    let mut t = Taste::default();
+    for winner in 0..64 {
+        let loser = winner + 101;
+        let delta = furniture(winner)[3] - furniture(loser)[3];
+        if delta != 0. {
+            t.rooms(if delta < 0. {
+                RoomVote { winner, loser }
+            } else {
+                RoomVote {
+                    winner: loser,
+                    loser: winner,
+                }
+            })
+            .unwrap();
+        }
+    }
+    let compact = (1000..1100)
+        .filter(|&s| furniture(t.room_seed(s))[3] < -0.4)
+        .count();
+    println!("Compact furniture on unseen seeds: {compact}/100");
+    assert!(compact >= 80);
 }

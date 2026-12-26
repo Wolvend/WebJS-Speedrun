@@ -138,6 +138,7 @@ impl Object {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
+    #[serde(default)] room_taste:rank::Taste,
     #[serde(default)] architecture_taste:rank::Taste,
     #[serde(default)] taste:rank::Taste,
     #[serde(default)] timeline:speedrun_timeline::Timeline,
@@ -147,7 +148,7 @@ struct Project {
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] models:builder::Registry,
 }
 impl Project {
-    fn empty() -> Self { Self { architecture_taste:Default::default(),taste:Default::default(),timeline:Default::default(), format:1, revision:0, models:Default::default(), objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
+    fn empty() -> Self { Self { room_taste:Default::default(),architecture_taste:Default::default(),taste:Default::default(),timeline:Default::default(), format:1, revision:0, models:Default::default(), objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
     fn example() -> Self {
         let mut p=Self::empty();
         for (id,model,pos,yaw) in [
@@ -218,6 +219,8 @@ enum Op {
     Compose(spatial::Request),
     Prefer(rank::Vote),
     PreferTower(rank::Vote),
+    PreferRooms(rank::RoomVote),
+    ResetRoomTaste,
     ResetTowerTaste,
     ResetTaste,
     Transform {
@@ -401,7 +404,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         Op::Compose(r)=>spatial::build(objects,r)?,
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::PreferRooms(_)|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -525,6 +528,8 @@ impl State {
         for op in e.ops {
             if matches!(&op,Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
+                Op::PreferRooms(v)=>next.room_taste.rooms(v)?,
+                Op::ResetRoomTaste=>next.room_taste=Default::default(),
                 Op::PreferTower(v)=>next.architecture_taste.train(v)?,
                 Op::ResetTowerTaste=>next.architecture_taste=Default::default(),
                 Op::Prefer(v)=>next.taste.train(v)?,
@@ -754,7 +759,16 @@ fn handle(mut req:Request,state:&mut State,host:&str,ushbar:Option<&str>) {
         let result=body::<Edit>(&mut req).and_then(|edit|{
             let next=state.prepare(edit)?;
             validate_objects(&next.objects)?;
-            let plan=next.objects.values().find(|o|o.id.ends_with("-0-0")&&!state.project.objects.contains_key(&o.id)&&next.objects.contains_key(&format!("{}-core",o.id))).and_then(|o|circulation::inspect(&next,&o.id,true).ok());
+            let mut plan=next.objects.values().find(|o|o.id.ends_with("-0-0")&&!state.project.objects.contains_key(&o.id)&&next.objects.contains_key(&format!("{}-core",o.id))).and_then(|o|circulation::inspect(&next,&o.id,true).ok());
+            if let Some(ref mut v)=plan{
+                let base=v["floor"].as_str().unwrap().strip_suffix("-0-0").unwrap().to_owned();
+                let mut summary=vec![];
+                for i in 0..2{
+                    let tower=format!("{base}-{i}");
+                    if next.objects.contains_key(&format!("{tower}-0-core")){summary.push(circulation::routes(&next,&tower)?)}
+                }
+                v["routes"]=json!(summary);
+            }
             let changed:Objects=next.objects.into_iter()
                 .filter(|(id,o)|state.project.objects.get(id)!=Some(o)).collect();
             let parts=validate_objects(&changed)?;

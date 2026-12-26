@@ -258,6 +258,28 @@ async function run(){
     const occupied=await rpc('maker_edit',{base_revision:restored.revision,ops:[obstruction]});
     assert.equal(occupied.isError,false);
     assert.deepEqual((await routes()).rooms.map(r=>r.reachable),[false,true]);
+    const access=async()=>data(await rpc('maker_inspect',{routes:'study-0'}));
+    const obstructed=await access();
+    assert.equal(obstructed.reachable,obstructed.rooms-1);
+    await rpc('maker_history',{base_revision:obstructed.revision,action:'undo'});
+    const open=await access();
+    assert.equal(open.rooms,open.reachable);
+    const tread={op:'edit_part',model:'study-stair',instance:'study-0-0-core',part:'p7',patch:{offset:[7,2,0]}};
+    const shift=await rpc('maker_edit',{base_revision:open.revision,ops:[tread]});
+    assert.equal(shift.isError,false);
+    const broken=await access();
+    assert.equal(broken.reachable,2);
+    assert.equal(broken.first_break,'study-0-0-core');
+    await rpc('maker_history',{base_revision:broken.revision,action:'undo'});
+    const fixed=await access();
+    assert.equal(fixed.reachable,open.rooms);
+    const roomsVote=await rpc('maker_edit',{base_revision:fixed.revision,ops:[{op:'prefer_rooms',winner:43,loser:42}]});
+    assert.equal(roomsVote.isError,false);
+    const trained=await towers();
+    assert.equal(trained.room_votes,1);
+    assert.equal(trained.votes,1);
+    assert.equal(trained.choices[2].op.room_seed,42);
+    console.log('Stair test',open.rooms,broken.reachable,fixed.reachable);
     console.log('Native virtual MCP passed: five tools; blocked shell, URL and path; shared browser revision; foreign origin rejected.');
   }finally{
     clearTimeout(timeout);

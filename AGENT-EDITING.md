@@ -110,7 +110,9 @@ comparison is about geometry. The ranker does not learn from screenshots.
 
 In Tower studies choose **Floor plan** to inspect the first ground floor.
 Green lines lead to the stair approach. **Reroll rooms** changes only the
-room seed for that candidate. Build preserves that seed.
+room seed for that candidate. Build preserves that seed. The orange path
+shows the ground-floor exit. The room count covers all occupied floors
+in both towers when the recipe generates a pair.
 
 For a fitted loft created with ID `study`, pass
 `{"circulation":"study-0-0"}` to `maker_inspect`. The two suffixes are
@@ -124,3 +126,24 @@ around floor-model obstacles. It measures routes from a point just inside
 each room to the stair approach, excluding the shaft. It does not simulate
 climbing, external props, headroom on stairs or evacuation. It applies to
 new fitted lofts only. Economy and exterior-only models omit room geometry.
+
+### Entrance access and room feedback
+
+Pass `{"routes":"study-0"}` to `maker_inspect` for the first tower or
+`{"routes":"study-1"}` for the second. Each row in `west_east_by_floor`
+contains the two room access flags starting on the ground floor. Each
+landing requires a connected chain of generated stair modules and the
+ground-floor approach to the entrance. A displaced tread invalidates
+its flight and the levels above. Inspect individual rooms with
+`{"circulation":"study-0-0"}` to distinguish a blocked room from a
+broken stair chain. The graph checks generated modules against their
+expected geometry. Do not use it as a physical or building-code assessment.
+
+For an explicit choice between two automatic room seeds, pass
+`{"op":"prefer_rooms","winner":43,"loser":42}` in a revision-checked
+edit. Use the actual room seeds, not the tower candidate indices.
+`reset_room_taste` clears room preferences alone. The learner scores
+the first ground-floor room pairing, palette, furniture width and
+door alignment. For each new study batch it ranks 24 room seeds and
+leaves the wildcard untrained. Other floors derive their own layouts
+from the chosen seed. Per-room placement is procedural.

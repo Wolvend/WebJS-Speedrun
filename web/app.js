@@ -2506,6 +2506,11 @@ function floorCard(canvas,plan){
   }
   ctx.fillStyle='#233449';ctx.beginPath();ctx.arc(0,0,1.45,0,Math.PI*2);ctx.fill();
   ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold .54px system-ui';ctx.fillText('Stairs',0,.16);
+  if(plan.exit_path){
+    ctx.beginPath();ctx.strokeStyle='#be601a';ctx.lineWidth=.15;
+    for(const [x,z] of plan.exit_path)ctx.lineTo(x,z);
+    ctx.stroke();
+  }
   for(const room of plan.rooms){
     ctx.lineWidth=.145;ctx.strokeStyle='#00855c';ctx.beginPath();
     for(const [x,z] of room.path)ctx.lineTo(x,z);
@@ -2541,13 +2546,15 @@ function towerCard(c,data){
 $('exit-study').onclick=()=>$('explore').close();
 $('study-roll').onclick=()=>{studySeed=(studySeed+1)>>>0;openStudies()};
 $('study-text').onkeydown=e=>{if(e.key==='Enter')openStudies()};
+$('reset-rooms').onclick=()=>run(async()=>{await change([{op:'reset_room_taste'}]);await openStudies()});
 $('study-reset').onclick=()=>run(async()=>{await change([{op:towers?'reset_tower_taste':'reset_taste'}]);await openStudies()});
 async function openStudies(text,architecture=towers){
   towers=architecture;
   $('study-title').textContent=towers?'Tower studies':'Lake studies';
   $('explore').setAttribute('aria-label',$('study-title').textContent);
   $('study-text').hidden=towers;
-  $('study-help').textContent=towers?'Compare shape, height and twist. Tower preferences stay separate from maps.':'Plan view · blue water, pale buildings, dark vegetation. Preferences stay in this project.';
+  $('reset-rooms').hidden=!towers;
+  $('study-help').textContent=towers?'Green paths lead to stairs. Orange leads outside. Reroll to compare furnishings.':'Plan view · blue water, pale buildings, dark vegetation. Preferences stay in this project.';
   if(text)$('study-text').value=text;
   if(!$('explore').open)$('explore').showModal();
   const ticket=++studyTicket, box=$('studies'),status=$('study-status');
@@ -2555,7 +2562,7 @@ async function openStudies(text,architecture=towers){
   try{
     const batch=await api('/api/choices',{architecture,text:architecture?undefined:$('study-text').value,seed:studySeed,id:unique(architecture?'spire':'valley'),origin:target.toArray().map((v,i)=>i===1?0:v)});
     if(ticket!==studyTicket)return;
-    status.textContent='Seed '+batch.seed+' · '+batch.votes+' comparisons · '+(batch.votes?'Ranked by your choices':'Choose a favorite to start learning');
+    status.textContent='Seed '+batch.seed+' · '+batch.votes+' comparisons · '+(architecture?batch.room_votes+' room votes · ':'')+(batch.votes?'Ranked by your choices':'Choose a favorite to start learning');
     for(const [rank,{op,index,map,parts,plates}] of batch.choices.entries()){
       const card=document.createElement('section'),c=document.createElement('canvas');
       c.width=c.height=144;
@@ -2591,7 +2598,18 @@ async function openStudies(text,architecture=towers){
         frame();select(null);
       })));
       if(draft?.plan){
-        let floor=false;
+        let floor=false,previous;
+        const summary=document.createElement('small');
+        const refreshRoutes=()=>{
+          const routes=draft.plan.routes;
+          summary.textContent=routes.reduce((n,r)=>n+r.reachable,0)+' / '+routes.reduce((n,r)=>n+r.rooms,0)+' rooms linked to entrances';
+        };
+        refreshRoutes();
+        const like=button('Prefer these rooms','',()=>run(async()=>{
+          await perform('edit',[{op:'prefer_rooms',winner:op.room_seed,loser:previous}],batch.revision);
+          batch.revision=revision;like.disabled=true;like.textContent='Preference saved';
+        }));
+        like.hidden=true;
         const toggle=button('Floor plan','',()=>{
           floor=!floor;
           if(floor)floorCard(c,draft.plan);else towerCard(c,draft);
@@ -2601,13 +2619,15 @@ async function openStudies(text,architecture=towers){
           const next={...op,room_seed:((op.room_seed??op.seed)+1)>>>0};
           const updated=await api('/api/draft',{base_revision:batch.revision,ops:[next]});
           if(ticket!==studyTicket||!updated.plan)return;
-          draft=updated;op.room_seed=next.room_seed;
+          previous=op.room_seed??op.seed;
+          draft=updated;op.room_seed=next.room_seed;refreshRoutes();
+          like.hidden=false;like.disabled=false;like.textContent='Prefer these rooms';
           floor=true;toggle.textContent='Tower';floorCard(c,updated.plan);
           roll.textContent='Rooms · '+op.room_seed;
         }));
         const row=document.createElement('div');row.className='pane-head';
         row.append(toggle,roll);
-        card.append(title,c,note,row,actions);box.append(card);continue;
+        card.append(title,c,note,row,summary,actions,like);box.append(card);continue;
       }
       card.append(title,c,note,actions);box.append(card);
     }

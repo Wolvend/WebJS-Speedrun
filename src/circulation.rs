@@ -2,8 +2,17 @@
 use super::*;
 use std::collections::VecDeque;
 
+// Shared between the renderer and local preference learner.
+pub fn furnishing(seed: usize) -> (usize, f32, [f32; 2]) {
+    (
+        (seed >> 11) % 3,
+        0.84 + ((seed >> 15) % 5) as f32 * 0.06,
+        [3, 6].map(|bit| ((seed >> bit) % 5) as f32 * 0.3 - 0.6),
+    )
+}
 pub fn fit(nodes: &mut Vec<builder::Node>, room: interiors::Room, seed: usize, wall_end: f32) {
     use interiors::Room::*;
+    let (palette, footprint, doors) = furnishing(seed);
     for (i, side) in [-1., 1.].into_iter().enumerate() {
         let role = match room {
             Auto => [Living, Bedroom, Office][(seed % 3 + i) % 3],
@@ -22,7 +31,7 @@ pub fn fit(nodes: &mut Vec<builder::Node>, room: interiors::Room, seed: usize, w
                 0,
             ))
         };
-        let door = ((seed >> (3 + i * 3)) % 5) as f32 * 0.3 - 0.6;
+        let door = doors[i];
         for (name, sign) in [("front", 1.), ("rear", -1.)] {
             add(
                 name,
@@ -36,7 +45,7 @@ pub fn fit(nodes: &mut Vec<builder::Node>, room: interiors::Room, seed: usize, w
             );
         }
         add("lintel", 2.7, 2.88, door, 0.14, 0.52, 1.3, "#655043");
-        let fabric = ["#a85b44", "#6d836d", "#597483"][(seed % 3 + i) % 3];
+        let fabric = ["#a85b44", "#6d836d", "#597483"][(palette + i) % 3];
         let (w, h, d) = match role {
             Bedroom => (1.48, 0.48, 2.04),
             Shop | Utility => (0.86, 1.08, 2.34),
@@ -44,6 +53,7 @@ pub fn fit(nodes: &mut Vec<builder::Node>, room: interiors::Room, seed: usize, w
             Lobby => (0.72, 1.02, 1.96),
             _ => (0.89, 0.44, 2.),
         };
+        let w = w * footprint;
         add(&style, 4.56, 0.34 + h / 2., 0., w, h, d, fabric);
         match role {
             Bedroom => {
@@ -68,21 +78,33 @@ pub fn fit(nodes: &mut Vec<builder::Node>, room: interiors::Room, seed: usize, w
                 add("cabinet", 3.76, 1.12, -1.96, 1.36, 1.56, 0.5, "#927354");
             }
             _ => {
-                add("back", 4.95, 0.89, 0., 0.19, 1.1, d, "#704a3f");
+                add(
+                    "back",
+                    4.56 + w / 2. - 0.06,
+                    0.89,
+                    0.,
+                    0.19,
+                    1.1,
+                    d,
+                    "#704a3f",
+                );
                 add("table", 3.83, 0.57, 1.48, 0.88, 0.46, 0.75, "#bd8962");
             }
         }
         add("light", 4.1, 3.06, 0., 0.32, 0.1, 1.5, "#ffc478");
     }
 }
-const W: usize = 81;
+const W: usize = 115;
 const CENTER: usize = W / 2;
 fn cell(x: f32, z: f32) -> usize {
     (CENTER as i32 + (z * 10.).round() as i32) as usize * W
         + (CENTER as i32 + (x * 10.).round() as i32) as usize
 }
 fn point(k: usize) -> [f32; 2] {
-    [(k % W) as f32 * 0.1 - 4., (k / W) as f32 * 0.1 - 4.]
+    [
+        (k % W) as f32 * 0.1 - CENTER as f32 * 0.1,
+        (k / W) as f32 * 0.1 - CENTER as f32 * 0.1,
+    ]
 }
 
 pub fn inspect(p: &Project, id: &str, draw: bool) -> Result<Value> {
@@ -103,11 +125,14 @@ pub fn inspect(p: &Project, id: &str, draw: bool) -> Result<Value> {
     }
     let entry = rotate_y([0., 0., 2.05], core.yaw - floor.yaw);
     let start = cell(entry[0], entry[2]);
+    let ground = id.ends_with("-0");
     let mut grid = vec![false; W * W];
     // Stay within the common interior of every loft profile. Reserve the stair opening.
     for (k, blocked) in grid.iter_mut().enumerate() {
         let [x, z] = point(k);
-        *blocked = x.hypot(z) < 1.82 || x.abs() > 3.6 || z.abs() > 2.65;
+        *blocked = x.hypot(z) < 1.82
+            || x.abs() > 3.6
+            || (z.abs() > 2.65 && !(ground && z > 0. && z < 5.51 && x.abs() < 0.55));
     }
     let mut boxes = vec![];
     let mut names = [String::new(), String::new()];
@@ -130,7 +155,7 @@ pub fn inspect(p: &Project, id: &str, draw: bool) -> Result<Value> {
         if draw {
             boxes.push(json!([b.p[0], b.p[2], b.s[0], b.s[2], b.r[1], b.color]))
         }
-        if b.p[0].hypot(b.p[2]) - b.s[0].hypot(b.s[2]) / 2. > 4.9 {
+        if b.p[0].hypot(b.p[2]) - b.s[0].hypot(b.s[2]) / 2. > 5.9 {
             continue;
         }
         let (sin, cos) = b.r[1].to_radians().sin_cos();
@@ -188,6 +213,22 @@ pub fn inspect(p: &Project, id: &str, draw: bool) -> Result<Value> {
     }
     let mut out =
         json!({"floor":id,"stair":core_id,"rooms":rooms,"edges_m":edges,"revision":p.revision});
+    out["landing_open"] = json!(!grid[start]);
+    if ground {
+        let mut k = cell(0., 5.5);
+        let mut path = vec![];
+        if prev[k] != usize::MAX {
+            while k != start {
+                path.push(point(k));
+                k = prev[k]
+            }
+            out["exit_m"] = json!(path.len() as f32 * 0.1 * floor.scale);
+            if draw {
+                path.push(point(start));
+                out["exit_path"] = json!(path);
+            }
+        }
+    }
     if draw {
         out["boxes"] = json!(boxes)
     }
@@ -218,4 +259,97 @@ fn fitted_floors_reach_stair_approach() {
             );
         }
     }
+}
+
+// Structural graph check for generated stair modules, not a physics simulation.
+fn flight(p: &Project, id: &str, upper: &Object) -> Result<bool> {
+    let Some(core) = p.objects.get(&format!("{id}-core")) else {
+        return Ok(false);
+    };
+    let parts = builder::parts(core)?;
+    let mut top = core.position;
+    top[1] += loft::H * core.scale;
+    if parts.len() != 19
+        || upper.scale != core.scale
+        || top
+            .iter()
+            .zip(upper.position)
+            .any(|(a, b)| (a - b).abs() > 0.002)
+    {
+        return Ok(false);
+    }
+    if parts[1..].iter().enumerate().any(|(j, t)| {
+        let angle = (j + 1) as f32 * 20.;
+        let expected = rotate_y([0., 0.29 + loft::H * (j + 1) as f32 / 18., 0.8], angle);
+        let direction = rotate_part([0., 0., 1.], t.r);
+        let tangent = rotate_y([0., 0., 1.], angle);
+        t.shape != "box"
+            || t.s != [0.54, 0.1, 1.36]
+            || t.p.iter().zip(expected).any(|(a, b)| (a - b).abs() > 0.002)
+            || direction
+                .iter()
+                .zip(tangent)
+                .any(|(a, b)| (a - b).abs() > 0.002)
+    }) {
+        return Ok(false);
+    }
+    let Some(upper_core) = p.objects.get(&format!("{}-core", upper.id)) else {
+        return Ok(false);
+    };
+    Ok((upper_core.yaw - core.yaw).to_radians().cos() > 0.99999)
+}
+pub fn routes(p: &Project, base: &str) -> Result<Value> {
+    if !valid_id(base) {
+        return Err("Use tower ID such as study-0".into());
+    }
+    let mut floors = vec![];
+    let mut connected = true;
+    let mut first_break = None;
+    let mut reachable = 0;
+    for level in 0..16 {
+        let id = format!("{base}-{level}");
+        let Some(o) = p.objects.get(&id) else {
+            if p.objects.contains_key(&format!("{base}-{}", level + 1)) {
+                return Err(format!("Missing floor {id}"));
+            }
+            break;
+        };
+        let Some(def) = p.models.get(&o.prefab) else {
+            return Err("Expected a loft model".into());
+        };
+        if !def.nodes.iter().any(|n| n.name() == "west-lintel") {
+            break;
+        }
+        let local = inspect(p, &id, false);
+        let landing = local.as_ref().is_ok_and(|v| v["landing_open"] == true);
+        let link = if level == 0 {
+            local.as_ref().is_ok_and(|v| v["exit_m"].is_number())
+        } else {
+            flight(p, &format!("{base}-{}", level - 1), o)?
+        };
+        if connected && (!landing || !link) {
+            first_break = Some(if !landing {
+                format!("{id} landing")
+            } else if level == 0 {
+                format!("{id} entrance")
+            } else {
+                format!("{base}-{}-core", level - 1)
+            });
+            connected = false;
+        }
+        let access = [0, 1].map(|i: usize| {
+            connected
+                && local
+                    .as_ref()
+                    .is_ok_and(|v| v["rooms"][i]["reachable"] == true)
+        });
+        reachable += access.iter().filter(|v| **v).count();
+        floors.push(access);
+    }
+    if floors.is_empty() {
+        return Err("Use a fitted loft tower ID with a stair core".into());
+    }
+    Ok(
+        json!({"tower":base,"revision":p.revision,"rooms":floors.len()*2,"reachable":reachable,"first_break":first_break,"west_east_by_floor":floors}),
+    )
 }

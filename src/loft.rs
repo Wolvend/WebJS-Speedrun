@@ -22,7 +22,7 @@ pub struct Recipe {
     variety: Option<u8>,
     economy: Option<bool>,
 }
-const H: f32 = 3.14;
+pub(super) const H: f32 = 3.14;
 const N: usize = 16;
 fn point(i: usize, k: u8) -> [f32; 2] {
     let (x, z) = (i as f32 * std::f32::consts::TAU / N as f32).sin_cos();
@@ -34,7 +34,7 @@ pub fn profiles() -> Value {
         .map(|k| (0..N).map(|i| point(i, k)).collect::<Vec<_>>())
         .collect::<Vec<_>>())
 }
-fn mix(mut x: u32) -> u32 {
+pub(super) fn mix(mut x: u32) -> u32 {
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb352d);
     x ^= x >> 15;
@@ -122,7 +122,7 @@ impl Recipe {
                             24 + if matches!(self.room, interiors::Room::Exterior) {
                                 0
                             } else {
-                                14
+                                14 + usize::from(core && y == 0)
                             }
                         }
                     };
@@ -207,6 +207,11 @@ pub fn build(p: &mut Project, r: Recipe) -> Result<()> {
             |shape: &str, pos, size, rot, c: &str| node(&mut nodes, shape, pos, size, rot, c);
         let deck = format!("deck{}{}", if plan.core { "r" } else { "s" }, f.k);
         put(&deck, [0., 0.17, 0.], [16., 0.34, 11.], 0., "#e2d8c1");
+        let entrance =
+            plan.core && f.y == 0 && !cheap && !matches!(r.room, interiors::Room::Exterior);
+        if entrance {
+            put("box", [0., 0.085, 5.77], [1.9, 0.17, 0.62], 0., "#b7a17d");
+        }
         for i in 0..N {
             let [x, z] = point(i, f.k);
             let [u, v] = point((i + 1) % N, f.k);
@@ -217,16 +222,29 @@ pub fn build(p: &mut Project, r: Recipe) -> Result<()> {
             let cx = (x + u) * 4.;
             let cz = (z + v) * 2.75;
             let planted = (i + N - f.garden) % if f.roof { 4 } else { 8 } == 0;
+            let gate = entrance && matches!(i, 0 | 15);
+            let shift = if !gate {
+                0.
+            } else if i == 0 {
+                0.52
+            } else {
+                -0.52
+            };
+            let jamb = if entrance && i == 0 { 1.04 } else { 0. };
             put(
                 "box",
-                [cx * 0.984, 1.23, cz * 0.984],
-                [w * 0.99, 0.085, 0.09],
+                [
+                    cx * 0.984 + shift * dx / w,
+                    1.23,
+                    cz * 0.984 + shift * dz / w,
+                ],
+                [w * 0.99 - 2. * shift.abs(), 0.085, 0.09],
                 rot,
                 "#353634",
             );
             put(
                 "box",
-                [x * 7.87, 0.78, z * 5.41],
+                [x * 7.87 + jamb, 0.78, z * 5.41],
                 [0.085, 0.9, 0.085],
                 rot,
                 "#42413e",
@@ -235,7 +253,7 @@ pub fn build(p: &mut Project, r: Recipe) -> Result<()> {
                 if !cheap {
                     put(
                         "box",
-                        [x * 6.1, 1.74, z * 4.2],
+                        [x * 6.1 + jamb, 1.74, z * 4.2],
                         [0.14, 2.8, 0.31],
                         rot,
                         if i % 4 == 0 { "#332f2b" } else { "#b77f4d" },
