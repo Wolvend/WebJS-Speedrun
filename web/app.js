@@ -1114,6 +1114,11 @@ async function command(text){
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
   if(verb==='models'||verb==='architecture')return openBook();
+  if(verb==='transit'){
+    const [terrain,id='line',density='0.5']=args;
+    await change([{op:'transit',terrain,id,density:Number(density)}]);
+    select(id+'-tram');await openMotion();return;
+  }
   if(verb==='kit'){
     const [id,...pieces]=args;
     await change([{op:'kit',id,text:pieces.join(' '),position:[target.x,0,target.z]}]);
@@ -2647,7 +2652,19 @@ async function seekMotion(frame){
   }
   const mat=new THREE.Matrix4();
   for(const {mesh,index,original,id} of m.parts){
-    mat.makeTranslation(...row[id]).multiply(original);
+    mat.makeTranslation(...row[id]);
+    if(id.endsWith('-tram')&&objects[id]?.prefab===id){
+      const i=frame-start,a=rows[Math.max(0,i-1)][id],b=rows[Math.min(rows.length-1,i+1)][id];
+      const dx=b[0]-a[0],dz=b[2]-a[2];
+      if(Math.hypot(dx,dz)>1e-5){
+        const yaw=Math.atan2(dx,dz)-objects[id].yaw*Math.PI/180;
+        const [x,y,z]=objects[id].position;
+        mat.multiply(new THREE.Matrix4().makeTranslation(x,y,z))
+          .multiply(new THREE.Matrix4().makeRotationY(yaw-Math.round(yaw/Math.PI)*Math.PI))
+          .multiply(new THREE.Matrix4().makeTranslation(-x,-y,-z));
+      }
+    }
+    mat.multiply(original);
     mesh.setMatrixAt(index,mat);mesh.instanceMatrix.needsUpdate=true;mesh.frustumCulled=false;
   }
   if(row['@eye'])camera.position.fromArray(row['@eye']);

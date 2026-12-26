@@ -366,3 +366,15 @@ Open Architecture with `models`. Choose Street and market or Furniture and equip
 Try `kit square medieval stall 2 crates barrel modern lamp`. Repeats within one kit share definitions. The 4 m grid is for initial placement. Move individual objects for a tighter arrangement. Benches, lamps, planters and bollards vary structurally by style group. Tank shape can change with the seed. Other props reuse geometry across palettes.
 
 Virtual MCP workers can query `maker_catalog` with `{"architecture":true,"query":"stall","max_parts":32}`. Check the chosen seed through maker_inspect kit before applying the plan.
+
+### Terrain-following light rail
+
+On a generated, unrotated 160–1000 m patch, enter `transit valley-ground line 0.85` in the editor command bar. Replace valley-ground with the terrain object ID. The command opens the timeline. Use Play to ride out and back. For virtual MCP, preview with maker_inspect and the following arguments.
+
+```json
+{"transit":{"id":"line","terrain":"valley-ground","density":0.85}}
+```
+
+Use maker_edit with `{"op":"transit","id":"line","terrain":"valley-ground","density":0.85}` in ops. The generated line uses 51 or 52 model slots. Undo before trying a different route. This is a baked shuttle. Regenerate after editing the terrain.
+
+The solver tests four orientations with smooth offsets and bends, scores height and support cost, and uses nearby object footprints and height as a rough destination proxy. Density (0–1, default 0.5) weights that proxy. At 0.65 or above on patches at least 450 m wide, it requests a middle station. It can reject cluttered sites. To reserve a corridor, generate terrain before adding dense scenery. The 3.5% grade cap, 14 m/s speed cap and eight-second stops are simulation settings. This version has no pedestrian access solver, signaling, road crossings, tunnels or train dispatch. Check clearances visually, especially small props and steep slopes.

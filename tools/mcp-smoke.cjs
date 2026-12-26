@@ -42,6 +42,10 @@ async function run(){
     const estimate=data(await rpc('maker_inspect',{loft}));
     assert.equal(estimate.repeat_facades,0);
     assert.equal(data(await rpc('maker_inspect',{loft:{...loft,variety:1}})).repeat_facades,19);
+    assert.ok(data(await rpc('maker_edit',{base_revision:0,dry_run:true,ops:[
+      {op:'generate',id:'valley',layout:'mountain',origin:[0,0,0],seed:42,cells:32,spacing:16,relief:32,rockiness:0.05,density:0.1,profile:'glacial',greenery:0.1},
+      {op:'transit',id:'line',terrain:'valley-ground',density:0.85}
+    ]})).instances>500);
     const dry=op=>rpc('maker_edit',{base_revision:0,dry_run:true,ops:[op]});
     assert.equal((await dry({op:'loft',...loft,max_parts:estimate.parts-1})).isError,true);
     assert.equal(data(await dry({op:'loft',...loft,economy:true})).instances,estimate.economy_parts);
