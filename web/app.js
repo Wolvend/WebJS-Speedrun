@@ -2936,7 +2936,7 @@ async function openElevations(){
     grid.append(b);
   });
 }
-function drawElevations(rows){
+function drawElevations(rows,fit=false){
   const stage=new THREE.Scene(),materials=new Map(),eye=new THREE.OrthographicCamera(-9,9,6.75,-6.75,.1,60);
   stage.background=new THREE.Color('#26313c');
   eye.position.z=20;
@@ -2954,6 +2954,15 @@ function drawElevations(rows){
         const mesh=new THREE.Mesh(geometries[part.shape],materials.get(color));
         mesh.position.fromArray(part.p);mesh.scale.fromArray(part.s);mesh.rotation.set(...part.r.map(v=>v*degrees));
         group.add(mesh);
+      }
+      if(fit){
+        const bounds=new THREE.Box3().setFromObject(group);
+        const size=bounds.getSize(new THREE.Vector3());
+        const center=bounds.getCenter(new THREE.Vector3()).sub(group.position);
+        const factor=Math.min(4.95/size.x,3.52/size.y);
+        group.scale.setScalar(factor);
+        group.position.addScaledVector(center,-factor);
+        group.position.y+=1.47;
       }
       stage.add(group);
     });
@@ -2982,7 +2991,7 @@ async function openBook(){
  const rows=await api('/api/module-sheet',{style:style.value,page:+$('book-page').value});
  if(ticket!==bookTicket||!dialog.open)return;
  grid.replaceChildren();
- for(const {piece,canvas,count} of drawElevations(rows)){
+ for(const {piece,canvas,count} of drawElevations(rows,+$('book-page').value>=2)){
   const b=document.createElement('button');b.type='button';b.append(canvas,piece+' · '+count);
   b.onclick=()=>{const input=$('book-plan');input.value=(input.value+' '+piece).trim();input.focus()};
   grid.append(b);

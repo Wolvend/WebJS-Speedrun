@@ -14,9 +14,45 @@ const STYLES: [&str; 12] = [
     "scifi",
     "horror",
 ];
-const TYPES: [&str; 18] = [
-    "door", "window", "wall", "arch", "balcony", "shop", "corner", "arcade", "screen", "floor",
-    "roof", "stairs", "rail", "column", "bench", "lamp", "planter", "awning",
+#[path = "kit_props.rs"]
+mod props;
+const TYPES: [&str; 36] = [
+    "door",
+    "window",
+    "wall",
+    "arch",
+    "balcony",
+    "shop",
+    "corner",
+    "arcade",
+    "screen",
+    "floor",
+    "roof",
+    "stairs",
+    "rail",
+    "column",
+    "bench",
+    "lamp",
+    "planter",
+    "awning",
+    "stall",
+    "crate",
+    "barrel",
+    "fountain",
+    "well",
+    "bollard",
+    "sign",
+    "bin",
+    "barricade",
+    "desk",
+    "chair",
+    "shelf",
+    "locker",
+    "counter",
+    "terminal",
+    "tank",
+    "generator",
+    "cot",
 ];
 const COLORS: [[&str; 3]; 12] = [
     ["#dcc7a3", "#f2e1bc", "#9b503b"],
@@ -110,11 +146,8 @@ fn pattern(i: usize, p: &str, seed: u32) -> Result<builder::Definition> {
  "stairs"=>a("row 16 box 0 .1 1.875 1.8 .2 .25 0 .2 -.25 A;pair posts .86 .65 1.85 .06 .9 .06 B;pair posts .86 3.65 -1.9 .06 .9 .06 B;beam -.86 1.1 1.85 -.86 4.1 -1.9 .07 B;beam .86 1.1 1.85 .86 4.1 -1.9 .07 B"),
  "rail"=>a("row 11 posts -1.92 .53 0 .05 1.06 .05 .384 0 0 B;box 0 1.08 0 4 .08 .1 C;box 0 .12 0 4 .08 .08 A"),
  "column"=>a("cylinder 0 .12 0 .68 .24 .68 A;posts 0 1.6 0 .42 2.72 .42 B;drum 0 3.08 0 .72 .24 .72 A;drum 0 2.91 0 .55 .1 .55 C"),
- "bench"=>a("pair box .71 .21 0 .1 .42 .52 B;row 4 box 0 .46 -.21 1.82 .08 .12 0 0 .14 A;pair box .71 .69 -.23 .07 .54 .07 B;box 0 .82 -.23 1.82 .22 .08 C"),
- "lamp"=>a("drum 0 .13 0 .5 .26 .5 B;posts 0 1.24 0 .12 2 .12 B;drum 0 2.25 0 .54 .08 .54 A;drum 0 2.54 0 .38 .5 .38 C;cone 0 2.94 0 .67 .3 .67 B"),
- "planter"=>a("drum 0 .31 0 .84 .62 .84 A;drum 0 .61 0 .92 .13 .92 B;fronds 0 1.07 0 1.22 .95 1.22 #598365"),
  "awning"=>a("row 9 box -1.6 2.7 2.5 .4 .1 1.1 .4 0 0 C;pair box 1.72 1.32 2.96 .07 2.64 .07 B"),
- _=>return Err(format!("Unknown piece {p}"))
+ _=>a(props::recipe(i,p,v).ok_or_else(||format!("Unknown piece {p}"))?)
  }
     }
     let [wall, trim, accent] = COLORS[i];
@@ -212,6 +245,21 @@ fn style(s: &str) -> Option<usize> {
 }
 fn piece(p: &str) -> &str {
     match p {
+        "bookcase" | "shelves" => "shelf",
+        "kiosk" => "terminal",
+        "stalls" => "stall",
+        "barrels" => "barrel",
+        "crates" => "crate",
+        "chairs" => "chair",
+        "desks" => "desk",
+        "lamps" => "lamp",
+        "benches" => "bench",
+        "beds" | "bed" => "cot",
+        "lockers" => "locker",
+        "bins" => "bin",
+        "bollards" => "bollard",
+        "barrier" => "barricade",
+        "planters" => "planter",
         "roofs" => "roof",
         "doors" | "entrance" | "entry" => "door",
         "windows" => "window",
@@ -333,7 +381,7 @@ impl Plan {
 }
 pub fn catalog(q: &str, limit: usize, offset: usize, budget: usize) -> Result<Value> {
     if q.is_empty() {
-        return Ok(json!({"styles":STYLES,"pieces":TYPES,"combinations":STYLES.len()*TYPES.len()}));
+        return Ok(json!({"styles":STYLES,"pieces":TYPES.as_slice(),"combinations":STYLES.len()*TYPES.len()}));
     }
     let q = q.to_lowercase();
     let mut rows = vec![];

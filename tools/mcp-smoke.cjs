@@ -65,9 +65,14 @@ async function run(){
       }
     }
     const book=data(await rpc('maker_catalog',{architecture:true,query:''}));
-    assert.equal(book.combinations,216);
+    assert.equal(book.combinations,432);
     const cheap=data(await rpc('maker_catalog',{architecture:true,query:'modern',max_parts:6}));
     assert.ok(cheap.items.length && cheap.items.every(x=>x[2]<=6));
+    const propsKit={id:'market',text:'medieval stall 2 barrels well modern desk chair scifi terminal generator'};
+    const propsCost=data(await rpc('maker_inspect',{kit:propsKit}));
+    assert.equal(propsCost.modules,8);
+    assert.equal(propsCost.definitions,7);
+    assert.equal((await dry({op:'kit',...propsKit})).isError,false);
     const kitPlan={id:'street',text:'medieval window door window / 3 windows / 3 roofs'};
     const cost=data(await rpc('maker_inspect',{kit:kitPlan}));
     assert.equal(cost.modules,9);assert.equal(cost.definitions,3);

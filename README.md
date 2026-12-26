@@ -352,4 +352,17 @@ Open Build → Architecture or type `models`. Select a style, click pieces in or
 | ancient, medieval, gothic, timber, renaissance, victorian | door, window, wall, arch, balcony, shop, corner, arcade, screen |
 | deco, industrial, brutalist, modern, scifi, horror | floor, roof, stairs, rail, column, bench, lamp, planter, awning |
 
-Any style works with any piece. Structural and furniture models share geometry across multiple styles. The 216 combinations include palette variants.
+Any style works with any piece. Structural and furniture models share geometry across multiple styles. The 432 combinations include palette variants.
+
+### Standalone props
+
+Open Architecture with `models`. Choose Street and market or Furniture and equipment. Previews on those pages fit each object individually. The number on each tile is its primitive count.
+
+| Page | Pieces |
+| --- | --- |
+| Street and market | stall, crate, barrel, fountain, well, bollard, sign, bin, barricade |
+| Furniture and equipment | desk, chair, shelf, locker, counter, terminal, tank, generator, cot |
+
+Try `kit square medieval stall 2 crates barrel modern lamp`. Repeats within one kit share definitions. The 4 m grid is for initial placement. Move individual objects for a tighter arrangement. Benches, lamps, planters and bollards vary structurally by style group. Tank shape can change with the seed. Other props reuse geometry across palettes.
+
+Virtual MCP workers can query `maker_catalog` with `{"architecture":true,"query":"stall","max_parts":32}`. Check the chosen seed through maker_inspect kit before applying the plan.
