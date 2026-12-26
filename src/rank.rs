@@ -1,0 +1,177 @@
+//! Project-local pairwise logistic ranker. No network or training log.
+use super::*;
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Taste {
+    weights: [f32; 5],
+    votes: u32,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Vote {
+    pub seed: u32,
+    pub winner: usize,
+    pub loser: usize,
+}
+fn features(seed: u32, i: usize) -> [f32; 5] {
+    let u = |j| world::hash(seed, i + 37, j) * 2. - 1.;
+    [u(1), u(2), u(3), u(4), if u(5) > 0. { 1. } else { -1. }]
+}
+impl Taste {
+    fn score(&self, x: [f32; 5]) -> f32 {
+        self.weights.iter().zip(x).map(|(a, b)| a * b).sum()
+    }
+    pub fn train(&mut self, v: Vote) -> Result<()> {
+        if v.winner >= 24 || v.loser >= 24 || v.winner == v.loser {
+            return Err("Choose different candidates 0..23".into());
+        }
+        let a = features(v.seed, v.winner);
+        let b = features(v.seed, v.loser);
+        let step = 0.45 / (1. + (self.score(a) - self.score(b)).exp());
+        for i in 0..5 {
+            self.weights[i] = (self.weights[i] * 0.995 + step * (a[i] - b[i])).clamp(-4., 4.)
+        }
+        self.votes = self.votes.saturating_add(1);
+        Ok(())
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Query {
+    seed: u32,
+    id: String,
+    #[serde(default)]
+    origin: V,
+    text: Option<String>,
+}
+pub fn choices(p: &Project, q: Query, preview: bool) -> Result<Value> {
+    let text = q.text.as_deref().unwrap_or("a lake between two cities");
+    let base = spatial::inspect(
+        serde_json::from_value(json!({"id":q.id,"origin":q.origin,"seed":q.seed,"text":text}))
+            .map_err(|e| e.to_string())?,
+    )?;
+    if base["between"][1] != "lake" {
+        return Err("Choose a lake between two places".into());
+    }
+    let mut ids: Vec<_> = (0..23).collect();
+    ids.sort_by(|&a, &b| {
+        p.taste
+            .score(features(q.seed, b))
+            .total_cmp(&p.taste.score(features(q.seed, a)))
+    });
+    let mut picks = vec![];
+    for i in [ids[0], ids[1], 23] {
+        let [radius, density, relief, rough, axis] = features(q.seed, i);
+        let mut op = base.clone();
+        op["seed"] = json!(q.seed.wrapping_add(i as u32 * 7919));
+        op["radius"] = json!(0.32 + radius * 0.10);
+        op["density"] = json!(0.64 + density * 0.34);
+        op["uplift"] = json!(0.21 + relief * 0.16);
+        op["shoreline"] = json!(0.32 + rough * 0.28);
+        op["axis"] = json!(if axis > 0. { "z" } else { "x" });
+        let mut item = json!({"index":i,"op":op});
+        if preview {
+            let mut objects = Objects::new();
+            let Op::Compose(r) = serde_json::from_value(op).map_err(|e| e.to_string())? else {
+                unreachable!()
+            };
+            spatial::build(&mut objects, r)?;
+            item["parts"] = json!(validate_objects(&objects)?);
+            item["map"] = thumbnail(&objects, q.origin);
+        }
+        picks.push(item)
+    }
+    Ok(json!({"revision":p.revision,"votes":p.taste.votes,"seed":q.seed,"choices":picks}))
+}
+// 3x3 tiles, each sampled at 48x48. Only the browser asks for these.
+fn thumbnail(objects: &Objects, origin: V) -> Value {
+    let mut pixels = vec![0u8; 144 * 144];
+    let index = |pos: V, k: usize| {
+        ((pos[k] - origin[k]) * 48. / 128. + 72.)
+            .round()
+            .clamp(0., 144.) as usize
+    };
+    for o in objects.values().filter(|o| !o.heights.is_empty()) {
+        let x = index(o.position, 0) - 24;
+        let z = index(o.position, 2) - 24;
+        for j in 0..48 {
+            for i in 0..48 {
+                let y = o.position[1] - origin[1]
+                    + o.scale
+                        * world::sample(
+                            &o.heights,
+                            o.heights.len().isqrt(),
+                            (i as f32 + 0.5) / 48.,
+                            (j as f32 + 0.5) / 48.,
+                        );
+                pixels[(z + j) * 144 + x + i] = if y < 0. {
+                    0
+                } else if o.woodland.is_none() {
+                    1
+                } else {
+                    3 + (y * 1.4).min(230.) as u8
+                };
+            }
+        }
+    }
+    for o in objects
+        .values()
+        .filter(|o| o.heights.is_empty() && o.prefab != "water-plane")
+    {
+        let x = index(o.position, 0);
+        let z = index(o.position, 2);
+        if x < 144 && z < 144 {
+            let a = &mut pixels[z * 144 + x];
+            if *a == 1 {
+                *a = 2
+            } else if *a >= 3 && *a < 240 {
+                *a = 240
+            }
+        }
+    }
+    json!(pixels)
+}
+#[test]
+fn vote_improves_margin() {
+    let mut t = Taste::default();
+    let a = features(42, 1);
+    let b = features(42, 0);
+    t.train(Vote {
+        seed: 42,
+        winner: 1,
+        loser: 0,
+    })
+    .unwrap();
+    assert!(t.score(a) > t.score(b));
+    assert!(t
+        .train(Vote {
+            seed: 42,
+            winner: 0,
+            loser: 0
+        })
+        .is_err());
+}
+
+#[test]
+fn learns_synthetic_lake_preference_on_unseen_seeds() {
+    let mut t = Taste::default();
+    let target = |x: [f32; 5]| x[0] - 0.5 * x[1] + 0.25 * x[2];
+    for seed in 0..64 {
+        let winner = usize::from(target(features(seed, 1)) > target(features(seed, 0)));
+        t.train(Vote {
+            seed,
+            winner,
+            loser: 1 - winner,
+        })
+        .unwrap();
+    }
+    let hits = (1000..1100)
+        .filter(|&seed| {
+            let a = features(seed, 0);
+            let b = features(seed, 1);
+            (t.score(a) > t.score(b)) == (target(a) > target(b))
+        })
+        .count();
+    println!("Held-out synthetic pairs: {hits}/100");
+    assert!(hits >= 80);
+}

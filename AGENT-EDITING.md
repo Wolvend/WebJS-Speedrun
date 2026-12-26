@@ -60,3 +60,27 @@ On the local 200-object fixture, the explicit edit and reusable stamp produced i
 3. Remove dry_run to commit once. A conflict requires fresh inspection. Target all IDs matching the exact prefix plus three numeric grid/member indices using `{"op":"transform","prefix":"quay","offset":[0,1,0],"yaw":15,"scale":1.1}`. This selector matches names, including manually created matching IDs. Review changed_count in a dry run first.
 4. For an explicit group, use `{"op":"transform","ids":["bridge","ferry"],"offset":[1,0,0]}`. Optional pivot overrides the mean of member positions. Order is uniform scaling, Y rotation in degrees, then world translation in metres. Inspect up to 256 IDs together via `maker_preview` with ids, revision and view.
 5. Save a reusable snapshot with `{"op":"remember","id":"crossing","name":"Crossing","ids":["bridge","ferry"]}`. The first member anchors the assembly. Stamp with the same syntax as a kit, using assembly `crossing`. A stamp accepts up to 4,096 cells within scene limits. The browser draft preview caps changed geometry at 24,000 parts.
+
+## Lake studies
+
+Open Build → Lake studies or type `explore a lake between two cities`.
+The editor shows two ranked candidates and one wildcard. Prefer compares the
+chosen recipe to both alternatives and advances the seed. Build commits only
+the selected map. Undo and Reset preferences affect project-local state.
+
+In virtual MCP call `maker_inspect` with
+`{"choices":{"id":"valley","seed":42,"text":"a lake between two cities"}}`.
+Only three recipes cross the boundary. Pass a returned op unchanged to
+`maker_edit` with the returned revision and dry_run before building. For
+explicit preference feedback, send `{"op":"prefer","seed":42,"winner":1,"loser":0}`
+inside the edit ops array, using the **batch** seed and actual candidate
+indices, never the candidate's terrain seed or display rank. Reset with
+`{"op":"reset_taste"}`. Synthetic votes belong in disposable test projects.
+
+This is an online pairwise logistic model over five normalized recipe features.
+It scores 23 candidates, reserving index 23 as a wildcard. A fresh project
+starts with tied scores. The model observes only size, density, hill amplitude,
+shoreline roughness and axis. It cannot see pixels, infer a road network,
+or learn new language. The browser generates three maps for plan views.
+MCP ranking skips geometry. The map marks approximate object centers and
+terrain samples, not precise building footprints or road boundaries.

@@ -157,3 +157,11 @@ dialog#motion{position:fixed;inset:auto 0 58px;margin:auto;width:fit-content;max
 #block-faces button{padding:5px 1px;text-transform:capitalize}
 #block-faces button[aria-pressed=true]{background:#235d61;color:#e1ffff;border-color:#67cacd}
 .block-pair{grid-template-columns:1fr 1fr}
+
+#explore{width:min(940px,94vw);padding:22px;background:#161e27;color:#edf4ff;border:1px solid #495a68;border-radius:14px}
+#explore::backdrop{background:#030910b8}
+#explore .pane-head{margin:10px 0}
+#studies{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:16px}
+#studies canvas{width:100%;height:auto;cursor:default;margin-bottom:8px;border-radius:6px;image-rendering:pixelated}
+#studies small,#explore small{color:#b5c5cf}
+#study-roll,#study-reset{white-space:nowrap}

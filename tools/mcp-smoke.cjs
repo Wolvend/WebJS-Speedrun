@@ -221,6 +221,16 @@ async function run(){
       await fs.mkdir('artifacts',{recursive:true});
       await fs.writeFile('artifacts/timeline-evidence.json',JSON.stringify(evidence));
     }
+    const choices=async()=>data(await rpc('maker_inspect',{choices:{id:'demo',seed:42}}));
+    const baseline=await choices();
+    const vote=await rpc('maker_edit',{base_revision:baseline.revision,ops:[{op:'prefer',seed:42,winner:1,loser:0}]});
+    assert.equal(vote.isError,false);
+    const learned=await choices();
+    console.log('Same seed ranks',baseline.choices.map(x=>x.index),learned.choices.map(x=>x.index));
+    assert.equal(learned.votes,1);
+    assert.notEqual(learned.choices[0].index,0);
+    await rpc('maker_history',{base_revision:learned.revision,action:'undo'});
+    assert.equal((await choices()).votes,0);
     console.log('Native virtual MCP passed: five tools; blocked shell, URL and path; shared browser revision; foreign origin rejected.');
   }finally{
     clearTimeout(timeout);

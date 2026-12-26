@@ -962,6 +962,7 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='explore')return openStudies(args.join(' '));
   if(verb==='map'||raw.includes(' between ')||raw.includes(' separated by ')){
     const id=unique('region');
     await change([{op:'compose',id,text:verb==='map'?args.join(' '):raw,seed:42,origin:[target.x,0,target.z]}]);
@@ -1200,7 +1201,7 @@ $('properties').onsubmit=e=>{
 $('command-form').onsubmit=e=>{e.preventDefault();run(()=>command($('command').value));};
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>preset(b.dataset.view);
 window.addEventListener('keydown',e=>{
-  if($('builder').open||$('generator').open||$('palette').open||$('selection-menu').matches(':popover-open'))return;
+  if($('explore').open||$('builder').open||$('generator').open||$('palette').open||$('selection-menu').matches(':popover-open'))return;
   if(e.key==='Escape'&&document.querySelector('#menus details[open]')){closeMenus();return;}
   if(e.key==='Escape'&&document.body.classList.contains('focused')){document.body.classList.remove('focused');return;}
   if(e.key==='Escape'){resetTools();cancelPlacement();closePanel();return;}
@@ -1610,6 +1611,7 @@ const actions={
     ['Model builder',()=>openBuilder()],
     ['Modular blocks',()=>setTool('blocks')],
     ['World generator',openGenerator],
+    ['Lake studies',()=>openStudies('')],
     ['Place model',()=>openSearch('Models')],
     ['Save selection as assembly',()=>$('group-save').click(),()=>!selected],
     ['Select all matching objects',selectFiltered],
@@ -2489,3 +2491,45 @@ $('motion-key').onclick=()=>run(async()=>{
   const ops=[['@eye',camera.position],['@aim',target]].map(([id,v])=>({op:'key',id,frame,value:v.toArray()}));
   stopMotion();await perform('edit',ops,revision);await openMotion(frame);
 });
+
+let studySeed=42,studyTicket=0;
+$('exit-study').onclick=()=>$('explore').close();
+$('study-roll').onclick=()=>{studySeed=(studySeed+1)>>>0;openStudies()};
+$('study-text').onkeydown=e=>{if(e.key==='Enter')openStudies()};
+$('study-reset').onclick=()=>run(async()=>{await change([{op:'reset_taste'}]);await openStudies()});
+async function openStudies(text){
+  if(text)$('study-text').value=text;
+  if(!$('explore').open)$('explore').showModal();
+  const ticket=++studyTicket, box=$('studies'),status=$('study-status');
+  box.replaceChildren();status.textContent='Calculating three maps…';
+  try{
+    const batch=await api('/api/choices',{text:$('study-text').value,seed:studySeed,id:unique('valley'),origin:target.toArray().map((v,i)=>i===1?0:v)});
+    if(ticket!==studyTicket)return;
+    status.textContent='Seed '+batch.seed+' · '+batch.votes+' comparisons · '+(batch.votes?'Ranked by your choices':'Choose a favorite to start learning');
+    batch.choices.forEach(({op,index,map,parts},rank)=>{
+      const card=document.createElement('section'),c=document.createElement('canvas');
+      c.width=c.height=144;
+      const ctx=c.getContext('2d');
+      map.forEach((v,k)=>{
+        const h=Math.min(1,v/34);
+        ctx.fillStyle=v===0?'#388fb4':v===1?'#998575':v===2?'#fff2c6':v===240?'#233d30':'rgb('+[79+139*h,110+99*h,84+112*h].join(',')+')';
+        ctx.fillRect(k%144,Math.floor(k/144),1,1);
+      });
+      const title=document.createElement('h3'),note=document.createElement('small'),actions=document.createElement('div');
+      title.textContent=rank===2?'Wildcard':(batch.votes?'Rank ':'Option ')+(rank+1);
+      note.textContent=Math.round(op.density*100)+'% density · '+Math.round(op.radius*256)+' m lake · '+parts.toLocaleString()+' parts';
+      actions.className='pane-head';
+      actions.append(button('Prefer','',()=>run(async()=>{
+        await perform('edit',batch.choices.filter(other=>other.index!==index).map(other=>({op:'prefer',seed:batch.seed,winner:index,loser:other.index})),batch.revision);
+        studySeed=(batch.seed+1)>>>0;
+        await openStudies();
+      })),button('Build','action',()=>run(async()=>{
+        await perform('edit',[op],batch.revision);
+        $('explore').close();select(op.id+'-11-ground');
+        for(const key of Object.keys(objects))if(key.startsWith(op.id+'-')&&key.endsWith('-ground'))selection.add(key);
+        frame();select(null);
+      })));
+      card.append(title,c,note,actions);box.append(card);
+    });
+  }catch(e){if(ticket===studyTicket)status.textContent=e.message}
+}

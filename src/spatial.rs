@@ -13,6 +13,8 @@ pub struct Request {
     cells: Option<usize>,
     density: Option<f32>,
     radius: Option<f32>,
+    shoreline: Option<f32>,
+    uplift: Option<f32>,
     #[serde(default)]
     biome: biome::Biome,
 }
@@ -82,6 +84,8 @@ impl Request {
             || self.id.len() > 38
             || !matches!(self.axis.as_deref(), None | Some("x" | "z"))
             || !(5..=12).contains(&self.cells.unwrap_or(8))
+            || !range(self.shoreline.unwrap_or(0.23), 0., 0.65)
+            || !range(self.uplift.unwrap_or(0.19), 0., 0.5)
             || !range(self.radius.unwrap_or(0.38), 0.18, 0.43)
             || !range(self.density.unwrap_or(0.78), 0.15, 1.)
         {
@@ -96,7 +100,7 @@ impl Request {
 pub fn inspect(r: Request) -> Result<Value> {
     let slots = r.plan()?;
     Ok(
-        json!({"op":"compose","id":r.id,"origin":r.origin,"seed":r.seed,"between":slots,"cells":r.cells.unwrap_or(8),"axis":r.axis.as_deref().unwrap_or("x"),"radius":r.radius.unwrap_or(0.38),"density":r.density.unwrap_or(0.78),"biome":r.biome}),
+        json!({"op":"compose","id":r.id,"origin":r.origin,"seed":r.seed,"between":slots,"cells":r.cells.unwrap_or(8),"axis":r.axis.as_deref().unwrap_or("x"),"radius":r.radius.unwrap_or(0.38),"density":r.density.unwrap_or(0.78),"biome":r.biome,"uplift":r.uplift.unwrap_or(0.19),"shoreline":r.shoreline.unwrap_or(0.23)}),
     )
 }
 pub fn build(objects: &mut Objects, r: Request) -> Result<()> {
@@ -140,12 +144,42 @@ pub fn build(objects: &mut Objects, r: Request) -> Result<()> {
                     let (a, b) = (u - 0.5, v - 0.5);
                     let edge = ((0.5 - a.abs().max(b.abs())) * 15.).clamp(0., 1.);
                     let noise = ecology::relief(seed, u, v);
+                    if slot == "hills" {
+                        // Sample one continuous field across neighboring tiles, fading only
+                        // at the settlement edge. Domain warping breaks up straight ridges.
+                        let along = if vertical { v } else { u } + (i + 1) as f32;
+                        let across = if vertical { u } else { v };
+                        let distance = if j < 0 { 1. - across } else { across };
+                        let band = r.seed ^ if j < 0 { 7919 } else { 4051 };
+                        let warp = ecology::relief(band, along * 0.66, across * 0.9);
+                        let ridge = ecology::relief(
+                            band ^ 391,
+                            along + 1. + warp * 0.21,
+                            across + 1. + warp * 0.32,
+                        );
+                        let detail = ecology::relief(band ^ 973, along * 3., across * 3.);
+                        let rise = (distance * 2.2).min(1.);
+                        let amp = rise * rise * (3. - 2. * rise);
+                        map.push(
+                            shore
+                                + w * r.uplift.unwrap_or(0.19)
+                                    * amp
+                                    * (0.64 + warp * 0.72 - ridge.abs() * 0.53 + detail * 0.13)
+                                        .max(0.01),
+                        );
+                        continue;
+                    }
                     let h = if slot == "lake" {
                         let radius = r.radius.unwrap_or(0.38);
-                        let d = a.hypot(b * 1.14) - radius * (1. + noise * 0.23);
+                        let d =
+                            a.hypot(b * 1.14) - radius * (1. + noise * r.shoreline.unwrap_or(0.23));
                         (d * w * 0.45).clamp(-6., 2.4) + d.max(0.) * noise.abs() * w * 0.43
                     } else {
-                        let height = if slot == "mountain" { 0.49 } else { 0.19 };
+                        let height = if slot == "mountain" {
+                            0.49
+                        } else {
+                            r.uplift.unwrap_or(0.19)
+                        };
                         shore
                             + height
                                 * w
@@ -193,4 +227,26 @@ fn between_two_cities() {
     }
     assert_eq!(o["test-01-ground"].position[2], -128.);
     assert_eq!(o["test-21-ground"].position[2], 128.);
+}
+
+#[test]
+fn shared_ridges() {
+    for axis in ["x", "z"] {
+        let op: Request = serde_json::from_value(
+            json!({"id":"land","seed":95,"cells":5,"text":"a lake between two towns","axis":axis}),
+        )
+        .unwrap();
+        let mut objects = Objects::new();
+        build(&mut objects, op).unwrap();
+        let left = &objects["land-00-ground"].heights;
+        let right = &objects["land-10-ground"].heights;
+        for i in 0..65 {
+            let (a, b) = if axis == "x" {
+                (65 * i + 64, 65 * i)
+            } else {
+                (65 * 64 + i, i)
+            };
+            assert!((left[a] - right[b]).abs() < 0.00001);
+        }
+    }
 }

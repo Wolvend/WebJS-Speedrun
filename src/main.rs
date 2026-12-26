@@ -14,6 +14,7 @@ mod skyline;
 mod ribbon;
 mod loft;
 mod spatial;
+mod rank;
 mod stairs;
 mod interiors;
 mod mcp;
@@ -136,6 +137,7 @@ impl Object {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
+    #[serde(default)] taste:rank::Taste,
     #[serde(default)] timeline:speedrun_timeline::Timeline,
     format: u32, revision: u64, objects: Objects,
     #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
@@ -143,7 +145,7 @@ struct Project {
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")] models:builder::Registry,
 }
 impl Project {
-    fn empty() -> Self { Self { timeline:Default::default(), format:1, revision:0, models:Default::default(), objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
+    fn empty() -> Self { Self { taste:Default::default(),timeline:Default::default(), format:1, revision:0, models:Default::default(), objects:BTreeMap::new(), assemblies:BTreeMap::new() } }
     fn example() -> Self {
         let mut p=Self::empty();
         for (id,model,pos,yaw) in [
@@ -212,6 +214,8 @@ enum Op {
     Furnish{id:String,room:interiors::Room,#[serde(default)]seed:u32},
     Generate(world::Recipe),
     Compose(spatial::Request),
+    Prefer(rank::Vote),
+    ResetTaste,
     Transform {
         #[serde(default)] ids: Vec<String>,
         prefix: Option<String>,
@@ -393,7 +397,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         Op::Compose(r)=>spatial::build(objects,r)?,
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -517,6 +521,8 @@ impl State {
         for op in e.ops {
             if matches!(&op,Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
+                Op::Prefer(v)=>next.taste.train(v)?,
+                Op::ResetTaste=>next.taste=Default::default(),
                 Op::Loft(r)=>loft::build(&mut next,r)?,
                 Op::Skyline(r)=>skyline::build(&mut next,r)?,
                 Op::Build(b)=>blocks::build(&mut next,b)?,
@@ -726,6 +732,13 @@ fn handle(mut req:Request,state:&mut State,host:&str,ushbar:Option<&str>) {
             vision::selection(&state.project,&query.ids,query.view,query.lighting,json!({"revision":query.revision}))
         });
         match result {
+            Ok(data)=>json_response(req,200,data),
+            Err(error)=>json_response(req,422,json!({"error":error})),
+        }
+        return;
+    }
+    if url=="/api/choices" {
+        match body::<rank::Query>(&mut req).and_then(|q|rank::choices(&state.project,q,true)){
             Ok(data)=>json_response(req,200,data),
             Err(error)=>json_response(req,422,json!({"error":error})),
         }
