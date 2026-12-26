@@ -107,7 +107,7 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
     if !rural {
         terrain.color = Some(
             if matches!(r.layout, Village) {
-                "#8c865f"
+                "#788055"
             } else {
                 "#616467"
             }
@@ -133,13 +133,32 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
             );
         }
     }
+    let village = matches!(r.layout, Village);
+    terrain.village = village;
+    let mut greenery = Vec::new();
     let mut count = 0;
     for j in 0..r.cells {
         for i in 0..r.cells {
             let rand = |s| hash(r.seed ^ s, i, j);
             let radius = ((i as f32 + 0.5) / r.cells as f32 - 0.5)
                 .hypot((j as f32 + 0.5) / r.cells as f32 - 0.5);
-            let road = !rural && (i % 6 == 3 || j % 5 == 2);
+            let road = !rural && (i % 6 == 3 || if village { j % 3 == 1 } else { j % 5 == 2 });
+            if village && r.palette.is_empty() && spacing >= 10. && r.cells <= 16 {
+                // Plant on the verges and leave the intersection sightlines open.
+                if j % 3 == 1 && i % 6 != 3 {
+                    for side in [-1., 1.] {
+                        let key = if side < 0. { 11 } else { 14 };
+                        let place = if rand(key) < 0.52 {
+                            "small-tree"
+                        } else {
+                            "shrub"
+                        };
+                        let x = (i as f32 + 0.15 + rand(key + 1) * 0.08) / r.cells as f32;
+                        let z = (j as f32 + 0.5 + side * 0.35) / r.cells as f32;
+                        greenery.push((x, z, place, 0.86 + rand(key + 2) * 0.71));
+                    }
+                }
+            }
             let coverage = match r.layout {
                 Village => (1.27 - radius * 1.7).clamp(0.14, 1.),
                 Forest => 0.46 + 0.54 * hash(r.seed, i / 4, j / 4),
@@ -173,6 +192,8 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
             );
             o.yaw = if rural {
                 360. * rand(5)
+            } else if village {
+                if j % 3 == 0 { 180. } else { 0. }
             } else if j % 5 == 1 {
                 180.
             } else if j % 5 == 3 {
@@ -217,6 +238,21 @@ pub fn generate(objects: &mut Objects, r: Recipe) -> Result<()> {
     }
     if count == 0 {
         return Err("No occupied sites. Increase density or cells.".into());
+    }
+    // Use the final leveled terrain for all verge roots.
+    for (k, (x, z, kind, scale)) in greenery.into_iter().enumerate() {
+        let mut tree = Object::new(
+            &format!("{}-v{k}", r.id),
+            kind,
+            [
+                r.origin[0] + (x - 0.5) * width,
+                r.origin[1] + sample(&map, 33, x, z),
+                r.origin[2] + (z - 0.5) * width,
+            ],
+        );
+        tree.scale = scale;
+        tree.yaw = hash(r.seed, k, 75) * 360.;
+        insert(objects, tree)?;
     }
     if !rural {
         terrain.streets = Some(r.cells);

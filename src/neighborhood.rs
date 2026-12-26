@@ -292,6 +292,20 @@ fn cottage() -> Prefab {
         cylinder(&mut m, [x, 5.04, 1.36], [0.218, 0.24, 0.219], DARK_TILE);
     }
     planter(&mut m, [1.10, 0., -3.24], 1.52, "#746357");
+    for z in [-1.22, 1.22] {
+        sash(
+            &mut m,
+            Face {
+                origin: [-2.6, 1.67, z],
+                yaw: 90.,
+            },
+            [0.86, 1.14],
+            MORTAR,
+        );
+    }
+    for x in [-2.34, 2.34] {
+        panel(&mut m, [x, 1.62, 2.84], [0.105, 3.17, 0.12], INK);
+    }
     m
 }
 
@@ -365,6 +379,19 @@ fn row_house() -> Prefab {
         [0.62, 0.54],
         LIMESTONE,
     );
+    for x in [-1.21, 1.21] {
+        for y in [1.7, 4.06] {
+            sash(
+                &mut m,
+                Face {
+                    origin: [x, y, 3.385],
+                    yaw: 180.,
+                },
+                [0.92, 1.46],
+                MORTAR,
+            );
+        }
+    }
     m
 }
 
@@ -431,6 +458,30 @@ fn courtyard() -> Prefab {
             [1.26, 0.036, 0.28],
             "#c2b9a5",
         );
+    }
+    for x in [-3.55, -1.2, 1.2, 3.55] {
+        sash(
+            &mut m,
+            Face {
+                origin: [x, 1.62, 4.685],
+                yaw: 180.,
+            },
+            [0.91, 1.24],
+            MORTAR,
+        );
+    }
+    for side in [-1., 1.] {
+        for z in [-2.75, 0.2, 2.85] {
+            sash(
+                &mut m,
+                Face {
+                    origin: [side * 4.74, 1.58, z],
+                    yaw: -90. * side,
+                },
+                [0.8, 1.16],
+                MORTAR,
+            );
+        }
     }
     m
 }
@@ -544,6 +595,37 @@ fn shop() -> Prefab {
         );
     }
     planter(&mut m, [3.09, 0.22, -2.94], 0.88, "#59695b");
+    for x in [-2.45, -0.38, 1.69] {
+        sash(
+            &mut m,
+            Face {
+                origin: [x, 4.27, 3.72],
+                yaw: 180.,
+            },
+            [0.92, 1.42],
+            MORTAR,
+        );
+        sash(
+            &mut m,
+            Face {
+                origin: [x, 1.78, 4.175],
+                yaw: 180.,
+            },
+            [1.19, 1.22],
+            LIMESTONE,
+        );
+    }
+    for z in [-0.94, 1.64] {
+        sash(
+            &mut m,
+            Face {
+                origin: [-3.83, 4.27, z],
+                yaw: 90.,
+            },
+            [0.82, 1.25],
+            MORTAR,
+        );
+    }
     m
 }
 

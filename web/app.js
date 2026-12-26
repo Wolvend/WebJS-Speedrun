@@ -95,7 +95,7 @@ standard.onBeforeCompile=shader=>{
     uniform mat4 mirrorVP;
     uniform float waterY;
     uniform bool detail,mirrorPass,useMirror;
-  `+shader.fragmentShader.replace('#include <color_fragment>',`
+  `+shader.fragmentShader.replace('#include <map_fragment>','').replace('#include <color_fragment>',`
     #include <color_fragment>
     if(mirrorPass && (abs(surface+1.)<.25 || worldPoint.y<waterY)) discard;
     if(detail && abs(surface+2.)<.25){
@@ -106,7 +106,21 @@ standard.onBeforeCompile=shader=>{
       float stain=pow(streak,3.)*(.5+.5*sin(worldPoint.y*1.7+u));
       diffuseColor.rgb*=1.-.21*stain-.24*exp(-seam*10.);
     }
-    if(surface< -9.){
+    if(surface< -99.){
+      vec2 site=(boxPos.xz+.5)*(-surface-100.);
+      vec2 offset=site+vec2(.058*sin(site.y*1.72),.065*sin(site.x*1.32));
+      vec2 lanes=abs(mod(offset-vec2(3.5,1.5)+vec2(3.,1.5),vec2(6.,3.))-vec2(3.,1.5));
+      float edge=min(lanes.x*.78,lanes.y);
+      float aa=max(fwidth(edge),.002);
+      float fleck=sin(worldPoint.x*2.73+sin(worldPoint.z*4.2))*sin(worldPoint.z*2.47);
+      float grassTone=sin(worldPoint.x*.39+sin(worldPoint.z*.21))*sin(worldPoint.z*.41);
+      vec3 turf=diffuseColor.rgb*(1.+grassTone*.19+fleck*.046);
+      vec3 road=mix(vec3(.135,.114,.092),vec3(.33,.28,.21),smoothstep(.116-aa,.12+aa,edge));
+      #ifdef USE_MAP
+        turf=mix(turf,vec3(.32,.276,.206),texture2D(map,vMapUv).r*.84);
+      #endif
+      diffuseColor.rgb=mix(road*(1.+fleck*.043),turf,smoothstep(.166-aa,.21+aa,edge));
+    }else if(surface< -9.){
       vec2 site=(boxPos.xz+.5)*(-surface-10.);
       vec2 lane=abs(mod(site-vec2(3.5,2.5)+vec2(3.,2.5),vec2(6.,5.))-vec2(3.,2.5));
       float edge=min(lane.x,lane.y);
@@ -293,7 +307,7 @@ function buildMesh(batch,material){
     mesh.setMatrixAt(i,matrices.matrix);mesh.setColorAt(i,color.set(o.color));
     if(finish){
       const type=objects[o.id]?.prefab;
-      if(batch.heights && objects[o.id]?.streets)finish[i]=-10-objects[o.id].streets;
+      if(batch.heights && objects[o.id]?.streets)finish[i]=(objects[o.id].village?-100:-10)-objects[o.id].streets;
       else if(type==='water-plane' && !o.r[0] && !o.r[2]){
         finish[i]=-1;waterY=o.p[1]+o.s[1]/2;
       }else if((type==='apartment-stack'||type==='twin-tower') && o.color==='#5e8a9a'){
@@ -312,9 +326,42 @@ function buildMesh(batch,material){
   mesh.computeBoundingSphere();
   return mesh;
 }
+// A small mask per village follows actual door positions, including deletions.
+function refreshVillage(mesh,land){
+  if(mesh.material===standard){
+    const surface=document.createElement('canvas');
+    surface.width=surface.height=Math.min(1024,Math.max(128,land.streets*48));
+    mesh.material=standard.clone();
+    mesh.material.onBeforeCompile=standard.onBeforeCompile;
+    mesh.material.map=new THREE.CanvasTexture(surface);
+  }
+  const map=mesh.material.map,ctx=map.image.getContext('2d');
+  const n=map.image.width,size=100*land.scale,cell=n/land.streets;
+  ctx.fillStyle='black';ctx.fillRect(0,0,n,n);
+  ctx.strokeStyle='white';ctx.lineWidth=Math.max(1,n*1.24/size);ctx.lineCap='round';
+  const prefix=land.id.slice(0,-6);
+  const a=land.yaw*degrees;
+  for(const o of Object.values(objects)){
+    if(!o.id.startsWith(prefix))continue;
+    const match=/^(\d+)-(\d+)$/.exec(o.id.slice(prefix.length));
+    if(!match)continue;
+    const entrance={'village-cottage':[-1.66,-4.22],'corner-shop':[3,-2.5],'courtyard-house':[0,-4.4],'row-house':[-1.3,-4]}[o.prefab];
+    if(!entrance)continue;
+    const angle=o.yaw*degrees;
+    const x=o.position[0]-land.position[0]+o.scale*(Math.cos(angle)*entrance[0]+Math.sin(angle)*entrance[1]);
+    const z=o.position[2]-land.position[2]+o.scale*(Math.cos(angle)*entrance[1]-Math.sin(angle)*entrance[0]);
+    const u=(.5+(x*Math.cos(a)-z*Math.sin(a))/size)*n;
+    const v=(.5+(x*Math.sin(a)+z*Math.cos(a))/size)*n;
+    const road=(3*Math.floor(+match[2]/3)+1.5)*cell;
+    if(road>n||Math.abs(v-road)>1.5*cell)continue;
+    ctx.beginPath();ctx.moveTo(u,v);
+    ctx.quadraticCurveTo(u,(v+road)/2,(+match[1]+.5)*cell,road);ctx.stroke();
+  }
+  map.needsUpdate=true;
+}
 function dropBatch(key){
   const m=meshes.get(key);
-  if(m){m.removeFromParent();m.geometry.dispose();m.dispose();meshes.delete(key);}
+  if(m){if(m.material!==standard){m.material.map.dispose();m.material.dispose();}m.removeFromParent();m.geometry.dispose();m.dispose();meshes.delete(key);}
 }
 function rebuild(w){
   revision=w.revision;objects=w.objects;stats=w.stats;
@@ -331,6 +378,20 @@ function diff(w){
   refresh(w);
 }
 function refresh(w){
+  const region=new THREE.Box3();
+  for(const mesh of meshes.values()){
+    if(!mesh.userData.terrain)continue;
+    const land=objects[mesh.userData.ids[0]];
+    if(land.village)refreshVillage(mesh,land);
+    const r=50*land.scale;
+    region.expandByPoint(new THREE.Vector3(land.position[0]-r,land.position[1],land.position[2]-r));
+    region.expandByPoint(new THREE.Vector3(land.position[0]+r,land.position[1],land.position[2]+r));
+  }
+  const extent=region.isEmpty()?34:Math.min(240,Math.max(34,region.getSize(new THREE.Vector3()).length()*.57));
+  if(region.isEmpty())key.target.position.set(0,2,13);else region.getCenter(key.target.position);
+  key.position.set(-28,32,-15).multiplyScalar(extent/34).add(key.target.position);
+  Object.assign(key.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,far:extent*3.2});
+  key.shadow.camera.updateProjectionMatrix();
   renderer.shadowMap.needsUpdate=true;
   for(const id of selection)if(!Object.hasOwn(objects,id))selection.delete(id);
   selected=[...selection].at(-1)??null;

@@ -229,14 +229,30 @@ async function stop(child){
     assert.equal(await page.textContent('#chosen'),'6 selected');
     await page.setViewportSize({width:430,height:900});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const paths=await page.evaluate(async()=>{
+      const api=window.speedrunMaker;
+      await api.apply([{op:'generate',id:'garden',layout:'village',cells:5,seed:18,origin:[100,0,100],relief:4}]);
+      const mask=()=>[...meshes.values()].find(m=>m.userData.ids[0]==='garden-ground').material.map.image.toDataURL();
+      const before=mask();
+      const doors=Object.values(objects).filter(o=>o.id.startsWith('garden-')&&o.prefab==='village-cottage');
+      if(!doors.length)throw Error('Expected a cottage');
+      await api.apply(doors.map(o=>({op:'remove',id:o.id})));
+      const after=mask();
+      await api.undo();
+      const restored=mask();
+      await api.undo();
+      return before!==after&&before===restored;
+    });
+    assert(paths,'Footpaths should follow building deletion and undo');
+    assert.deepEqual(issues,[]);
     await browser.close();browser=null;
     await stop(server.child);
     server=await start(project);
     const persisted=await maker.inspect({entry:server.url,query:'qa-post'});
-    assert.equal(persisted.revision,15);
+    assert.equal(persisted.revision,19);
     assert.equal(persisted.matchCount,6);
     console.log(JSON.stringify({status:'passed',catalog:cat.total,revision:persisted.revision,liveEdit:edit.changedObjects.length,
-      checks:['multi-select','move/rotate/scale handles','assembly preview and undo','palette','focus','array preview and undo','snap discard','move drag','place','inspector','undo/redo','agent pattern and snap','live diff sync','stale rejection','atomic rollback','camera switch','aligned PNG pair','responsive viewport','restart persistence'],
+      checks:['village paths and undo','multi-select','move/rotate/scale handles','assembly preview and undo','palette','focus','array preview and undo','snap discard','move drag','place','inspector','undo/redo','agent pattern and snap','live diff sync','stale rejection','atomic rollback','camera switch','aligned PNG pair','responsive viewport','restart persistence'],
       screenshot:screenshot||null},null,2));
   }finally{
     if(browser)await browser.close();

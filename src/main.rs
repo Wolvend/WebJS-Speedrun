@@ -60,12 +60,13 @@ struct Object {
     #[serde(default)] yaw: f32,
     #[serde(default = "unit")] scale: f32,
     #[serde(default)] color: Option<String>,
+    #[serde(default,skip_serializing_if="std::ops::Not::not")] village:bool,
     #[serde(default,skip_serializing_if="Option::is_none")] streets:Option<usize>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] heights:Vec<f32>,
 }
 impl Object {
     fn new(id: &str, name: &str, position: V) -> Self {
-        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None, streets:None, heights:vec![] }
+        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None, village:false, streets:None, heights:vec![] }
     }
 }
 
