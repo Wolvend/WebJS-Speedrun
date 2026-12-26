@@ -64,6 +64,19 @@ async function run(){
         assert.equal(check.isError,false,kind+' '+bays+'x'+floors+JSON.stringify(check).slice(0,160));
       }
     }
+    const forge={id:'study',text:'ring 8 columns at 0 1 0 size .2 2 .2 radius 2 stone'};
+    assert.equal(data(await rpc('maker_inspect',{forge})).parts,8);
+    const times=[];
+    for(let i=0;i<31;i++){
+      const start=performance.now();
+      const preview=data(await rpc('maker_inspect',{forge:{...forge,text:'creepy sci-fi pod'}}));
+      times.push(performance.now()-start);
+      assert.ok(preview.parts>30);
+    }
+    console.log('Median pod MCP preview ms',times.sort((a,b)=>a-b)[15]);
+    const forged=await rpc('maker_edit',{base_revision:0,dry_run:true,ops:[{op:'forge',...forge},{op:'forge',id:'study',replace:true,text:'ancient shrine'}]});
+    assert.equal(forged.isError,false,JSON.stringify(forged).slice(0,200));
+    assert.equal((await dry({op:'forge',id:'bad',text:'run shell'})).isError,true);
     const scheme={id:'hotel',kind:'hotel',floors:4,bays:5,seed:42,spiral:true};
     const apartment={...scheme,kind:'apartment',floors:3};
     assert.equal(data(await rpc('maker_inspect',{scheme:{...apartment,balconies:1,finish:'brick'}})).balcony_count,8);

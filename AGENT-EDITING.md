@@ -253,3 +253,21 @@ values add plates and end signs, 0.23 adds lobby mailboxes and seeded furniture 
 fire equipment, 0.55 adds plants, 0.8 adds sconces in middle bays. The default
 is 0.55. Decorations occupy one edge to preserve the main walking lane.
 These are schematic models without building-code certification.
+
+## Build a model from short phrases
+
+Any worker can use the existing virtual MCP. Preview with maker_inspect under forge. Submit the same fields plus op forge in maker_edit. Keep the ID stable. Inspect the result via model forge-ID. Reuse the definition via add. Use replace only to regenerate all linked instances, preserving their transforms. For small changes use edit_part on g0-0, g0-1, g1-0 etc. Rows and copies count from zero. Reordering rows may change the meaning of overrides.
+
+```json
+{"op":"forge","id":"rail","text":"row 6 posts at 0 0.5 0 size .06 1 .06 step 1 0 0 iron; pipe from 0 1 0 to 5 1 0 .08 brass","position":[0,0,0]}
+```
+
+Editor equivalent is forge rail followed by the text. Use reforge rail followed by revised text to update it. The four whole-phrase shortcuts are ancient shrine, medieval gate, modern bus stop and creepy sci-fi pod. Otherwise combine clauses separated by semicolons. XYZ, SIZE and STEP each take three numbers in metres. Optional yaw is in degrees.
+
+* SHAPE XYZ SIZE COLOR [yaw]
+* pair SHAPE XYZ SIZE COLOR [yaw] reflects the centre and heading across local X=0 for symmetric primitives
+* row N SHAPE XYZ SIZE STEP COLOR [yaw]
+* ring N SHAPE XYZ SIZE RADIUS COLOR [yaw]
+* beam or pipe followed by two or more XYZ points, thickness and color
+
+Colors accept #rrggbb, brass, iron, wood, stone, glass, ice, cloth and alert. Use pane for transparent geometry. A single recipe accepts up to 8192 bytes and 128 expanded parts. Optional scale 0.1–20 is baked into geometry. Preview reports conservative bounds. Use maker_edit dry_run for full transaction checks. These are deterministic commands, with no external inference or worker launch.

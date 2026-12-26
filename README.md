@@ -338,3 +338,7 @@ In paired suites, `scheme apartment home 3 5 balconies=0 props=1` enables the fu
 When a user prefers one density over another, record `preferprops 0.75 0.3 24` for a winner of 0.75, a loser of 0.3 and a 24 m² room. Virtual MCP accepts `{"op":"prefer_props","winner":0.75,"loser":0.3,"area":24}`. Only record explicit choices. Use `resetprops` or `reset_prop_taste` to clear the project preference.
 
 The local pairwise ranker scores five density levels using clear room area. It starts at 0.55. Inspect scheme fields front_props and rear_props before building. An explicit props value takes priority. This affects future generation only. Apartment, office, retail, mixed and hotel schemes share the preference. Their procedural placement rules select the supported surfaces and objects. The ranker learns density only. It does not learn geometry, layouts or object identities.
+
+### Fast modeling
+
+Try `forge shrine ancient shrine` or `forge fence row 8 posts at 0 1 0 size .1 2 .1 step 1 0 0 iron`. Use the same text through virtual MCP. See [worker commands](AGENT-EDITING.md#build-a-model-from-short-phrases).

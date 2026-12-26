@@ -1113,6 +1113,12 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='forge'||verb==='reforge'){
+    const [id,...recipe]=args;
+    if(!id||!recipe.length)throw Error('forge tower ring 8 posts at 0 1 0 size .1 2 .1 radius 2 wood');
+    await change([{op:'forge',id,text:recipe.join(' '),replace:verb==='reforge',position:[target.x,0,target.z]}]);
+    select(id);return;
+  }
   if(verb==='preferprops'){
     if(args.length!==3)throw Error('preferprops winner loser area_m2');
     const [winner,loser,area]=args.map(Number);return change([{op:'prefer_props',winner,loser,area}]);

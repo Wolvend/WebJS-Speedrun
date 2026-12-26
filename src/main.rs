@@ -19,6 +19,7 @@ mod scheme;
 mod traverse;
 mod spatial;
 mod rank;
+mod forge;
 mod stairs;
 mod interiors;
 mod mcp;
@@ -208,6 +209,7 @@ struct AtRevision { base_revision: u64 }
 #[derive(Debug, Deserialize)]
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
+    Forge(forge::Recipe),
     Arrange(arrange::Request),
     Scheme(scheme::Scheme),
     FacadeKit(scheme::elevation::Kit),
@@ -414,7 +416,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         Op::Compose(r)=>spatial::build(objects,r)?,
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Lift{..}|Op::FacadeKit(_)|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::PreferProps(_)|Op::ResetPropTaste|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Lift{..}|Op::Forge(_)|Op::FacadeKit(_)|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::PreferProps(_)|Op::ResetPropTaste|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -568,6 +570,7 @@ impl State {
                 }
                 Op::Key{id,frame,value}=>motion::key(&mut next,id,frame,value)?,
                 Op::Clear=>{next.objects.clear();next.timeline=Default::default();}
+                Op::Forge(r)=>r.build(&mut next)?,
                 Op::FacadeKit(r)=>r.build(&mut next)?,
                 Op::Scheme(r)=>r.build(&mut next)?,
                 Op::Lift{id,floor}=>scheme::call(&mut next,&id,floor)?,
