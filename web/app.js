@@ -1113,6 +1113,12 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='roundcorner'){
+    const [type='glass',r='3',s='90',angle='0']=args,id=unique('round');
+    if(![r,s,angle].map(Number).every(Number.isFinite))throw Error('roundcorner glass 3 90 0');
+    await change([{op:'facade_kit',id,piece:'round_'+type,radius:+r,sweep:+s,yaw:+angle,position:[target.x,0,target.z]}]);
+    select(id);return;
+  }
   if(verb==='corner'){
     const [type='glass',w='4.8',d='3',tip='0.5',angle='0']=args,id=unique('corner');
     const numbers=[w,d,tip,angle].map(Number);
@@ -1127,7 +1133,7 @@ async function command(text){
     const num=k=>{const t=options.find(v=>v.startsWith(k+'='));if(!t)return;const n=t.slice(k.length+1);if(!n||!Number.isFinite(+n))throw Error('Expected a number for '+k);return +n};
     const rate=options.find(v=>v.startsWith('balconies='));
     if(rate&&(!rate.slice(10)||!Number.isFinite(Number(rate.slice(10)))))throw Error('Use balconies=0 through balconies=1');
-    await change([{op:'scheme',kind,id,bend:num('bend'),corner:num('corner'),sides:num('sides'),hall_density:num('hall'),window:options.find(v=>v.startsWith('window='))?.slice(7),spiral:options.includes('spiral'),finish:options.find(v=>['brick','graphite','limestone'].includes(v)),balconies:rate?Number(rate.slice(10)):undefined,floors:Number(floors),bays:Number(bays),seed:42,position:[target.x,0,target.z]}]);
+    await change([{op:'scheme',kind,id,bend:num('bend'),corner:num('corner'),sides:num('sides'),prop_density:num('props'),hall_density:num('hall'),window:options.find(v=>v.startsWith('window='))?.slice(7),spiral:options.includes('spiral'),finish:options.find(v=>['brick','graphite','limestone'].includes(v)),balconies:rate?Number(rate.slice(10)):undefined,floors:Number(floors),bays:Number(bays),seed:42,position:[target.x,0,target.z]}]);
     select(id+'-car');return;
   }
   if(verb==='lift')return change([{op:'lift',id:args[0],floor:Number(args[1])}]);

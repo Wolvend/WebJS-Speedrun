@@ -82,6 +82,11 @@ async function run(){
     const wild=data(await rpc('maker_inspect',{scheme:{...apartment,window:'wildcard',balconies:0}}));
     assert.ok(Object.keys(wild.window_counts).length>=2);
     assert.equal((await dry({op:'facade_kit',id:'arches',piece:'arch',count:4})).isError,false);
+    const rounded={id:'curve',piece:'round_glass',radius:3,sweep:90};
+    assert.equal(data(await rpc('maker_inspect',{facade_kit:rounded})).anchors.segments,8);
+    assert.equal((await dry({op:'facade_kit',...rounded})).isError,false);
+    assert.equal((await dry({op:'scheme',...apartment,prop_density:1})).isError,false);
+    assert.equal((await dry({op:'scheme',...apartment,prop_density:-1})).isError,true);
     const wedge={piece:'corner_glass',id:'wedge',width:9,depth:4,tip:0.25};
     const planTip=data(await rpc('maker_inspect',{facade_kit:wedge}));
     assert.equal(planTip.anchors.area_m2,18);

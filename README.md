@@ -312,3 +312,14 @@ For virtual MCP use maker_inspect with facade_kit, then maker_edit with the same
 ```json
 {"op":"facade_kit","piece":"corner_glass","id":"point","width":6,"depth":3,"tip":0.25,"yaw":45,"position":[0,3.2,0]}
 ```
+
+### Rounded corners and apartment dressing
+
+Use `roundcorner glass 3 90 0` for type, radius in metres, sweep and yaw in degrees. Types include slab, glass, wall, balcony and roof. Each sector opens along its two radii and faces local +Z. The pivot is the centre of the circle. The generator uses 3–12 flat segments. Inspect returns the actual polygon area and both endpoints plus the pivot.
+
+Virtual MCP example
+```json
+{"op":"facade_kit","id":"veranda","piece":"round_balcony","radius":3,"sweep":90}
+```
+
+Try `scheme apartment flats 4 5 props=1 hall=0.4`. Set `prop_density` in scheme preview or edit from 0 to 1 (default 0.55). It controls extra tabletop, kitchen and bedside items in paired suites. Zero leaves the original furnishings. Higher values add detail in steps. A seeded table setting uses up to nine parts. Repeated floors share models.

@@ -665,6 +665,8 @@ mod tests {
 #[serde(deny_unknown_fields)]
 pub struct Kit {
     pub depth: Option<f32>,
+    pub radius: Option<f32>,
+    pub sweep: Option<f32>,
     pub tip: Option<f32>,
     pub id: String,
     pub piece: String,
@@ -681,10 +683,19 @@ pub struct Kit {
 }
 #[path = "corner.rs"]
 mod corner;
+#[path = "rounded.rs"]
+mod rounded;
 const PIECES: [&str; 9] = [
     "picture", "bedroom", "office", "balcony", "entry", "shop", "vent", "stair", "cornice",
 ];
 impl Kit {
+    fn pitch(&self) -> f32 {
+        if rounded::TYPES.contains(&self.piece.as_str()) {
+            2. * self.radius.unwrap_or(3.) * (0.5 * self.sweep.unwrap_or(90.)).to_radians().sin()
+        } else {
+            self.width.unwrap_or(4.8)
+        }
+    }
     fn definition(&self) -> Result<builder::Definition> {
         let w = self.width.unwrap_or(4.8);
         if !valid_id(&self.id)
@@ -717,6 +728,12 @@ impl Kit {
             end: 0,
         };
         let [stone, wood, metal, base] = face.palette();
+        if rounded::TYPES.contains(&self.piece.as_str()) {
+            return self.rounded(face.palette());
+        }
+        if self.radius.is_some() || self.sweep.is_some() {
+            return Err("Radius and sweep require a round piece".into());
+        }
         if corner::CORNERS.contains(&self.piece.as_str()) {
             return self.wedge(face.palette());
         }
@@ -765,14 +782,20 @@ impl Kit {
     pub fn inspect(&self) -> Result<Value> {
         let def = self.definition()?;
         let n = self.count.unwrap_or(1);
-        let anchors = if corner::CORNERS.contains(&self.piece.as_str()) {
+        let anchors = if rounded::TYPES.contains(&self.piece.as_str()) {
+            let (r, s, n) = self.arc()?;
+            let (x, z) = (s * 0.5).to_radians().sin_cos();
+            Some(
+                json!({"local_xz":[[-r*x,r*z],[0.,0.],[r*x,r*z]],"segments":n,"area_m2":0.5*n as f32*r*r*(s.to_radians()/n as f32).sin()}),
+            )
+        } else if corner::CORNERS.contains(&self.piece.as_str()) {
             let (w, d, t) = self.triangle()?;
             Some(json!({"local_xz":[[-w/2.,0.],[w/2.,0.],[w*(t-0.5),d]],"area_m2":w*d/2.}))
         } else {
             None
         };
         Ok(
-            json!({"corners":corner::CORNERS,"anchors":anchors,"parts":def.nodes.len(),"instances":def.nodes.len()*n,"span_m":self.width.unwrap_or(4.8)*n as f32,"pieces":PIECES,"windows":WINDOWS}),
+            json!({"rounded":rounded::TYPES,"corners":corner::CORNERS,"anchors":anchors,"parts":def.nodes.len(),"instances":def.nodes.len()*n,"span_m":self.pitch()*n as f32,"pieces":PIECES,"windows":WINDOWS}),
         )
     }
     pub fn build(self, p: &mut Project) -> Result<()> {
@@ -783,7 +806,7 @@ impl Kit {
         }
         builder::define(p, model.clone(), def)?;
         for i in 0..self.count.unwrap_or(1) {
-            let offset = rotate_y([i as f32 * self.width.unwrap_or(4.8), 0., 0.], self.yaw);
+            let offset = rotate_y([i as f32 * self.pitch(), 0., 0.], self.yaw);
             let id = if i == 0 {
                 self.id.clone()
             } else {
@@ -812,6 +835,8 @@ impl Samples {
             let k = Kit {
                 id: "preview".into(),
                 depth: None,
+                radius: None,
+                sweep: None,
                 tip: None,
                 piece: piece.into(),
                 width: None,

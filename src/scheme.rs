@@ -2,6 +2,8 @@
 use super::*;
 #[path = "bend.rs"]
 mod bend;
+#[path = "domestic.rs"]
+mod domestic;
 #[path = "elevation.rs"]
 pub mod elevation;
 #[path = "hall.rs"]
@@ -26,6 +28,7 @@ pub struct Scheme {
     bend: f32,
     corner: Option<usize>,
     sides: Option<u8>,
+    prop_density: Option<f32>,
     hall_density: Option<f32>,
     balconies: Option<f32>,
     window: Option<String>,
@@ -248,7 +251,7 @@ fn module(
     depth: f32,
     face: elevation::Face,
     cut: bend::Cut,
-    (double, density, lobby): (bool, f32, bool),
+    (double, density, lobby, props): (bool, f32, bool, f32),
 ) -> Result<()> {
     if p.models.contains_key(key) {
         return Err("Choose a fresh building name".into());
@@ -477,6 +480,27 @@ fn module(
                 [0.86, 0.06, 0.86],
                 wood,
             );
+            domestic::tabletop(face.seed, props, &mut |shape, p, s, c| {
+                add(shape, [tx + p[0], 1.02 + p[1], rear + 0.61 + p[2]], s, c)
+            });
+            if props >= 0.45 {
+                for i in 0..if props >= 0.8 { 3 } else { 1 } {
+                    let z = rear + 1.08 + i as f32 * 0.155;
+                    let h = 0.14 + 0.035 * i as f32;
+                    add(
+                        "cylinder",
+                        [left + 0.21, 1.1 + h / 2., z],
+                        [0.12, h, 0.12],
+                        ["#b56a41", "#d7bf83", "#517572"][i],
+                    );
+                    add(
+                        "cylinder",
+                        [left + 0.21, 1.11 + h, z],
+                        [0.13, 0.02, 0.13],
+                        wood,
+                    );
+                }
+            }
             for s in [-1., 1.] {
                 add(
                     "cushion",
@@ -548,6 +572,16 @@ fn module(
             let x = width / 2. - 0.45;
             let z = depth / 2. - 0.38;
             add("box", [x, 0.49, z], [0.56, 0.62, 0.5], wood);
+            if props >= 0.35 {
+                for j in 0..if props >= 0.75 { 3 } else { 1 } {
+                    add(
+                        "box",
+                        [x - 0.15, 0.82 + j as f32 * 0.04, z + 0.04],
+                        [0.17, 0.04, 0.24],
+                        ["#754836", "#48717a", "#c2975d"][j],
+                    );
+                }
+            }
             add("cylinder", [x, 1.01, z], [0.05, 0.42, 0.05], steel);
             add("cylinder", [x, 1.28, z], [0.33, 0.29, 0.33], "#ffc478");
             add(
@@ -714,9 +748,10 @@ impl Scheme {
             return Err("Unknown window style".into());
         }
         if !matches!(self.sides, None | Some(1 | 2))
+            || !range(self.prop_density.unwrap_or(0.55), 0., 1.)
             || !range(self.hall_density.unwrap_or(0.55), 0., 1.)
         {
-            return Err("Use sides 1 or 2 and hall_density in 0..1".into());
+            return Err("Use sides 1 or 2 and prop_density and hall_density in 0..1".into());
         }
         if !range(self.balconies.unwrap_or(0.), 0., 1.) {
             return Err("Use balconies in 0..1".into());
@@ -876,7 +911,7 @@ impl Scheme {
             }
         }
         Ok(
-            json!({"bend":self.bend,"corner":self.corner,"sides":sides,"hall_density":self.hall_density.unwrap_or(0.55),"rear_floors_bottom_up":rear,"window_counts":windows,"window":self.window,"balcony_count":balcony_count,"balcony_depth_m":1.55,"suites":units,"west":"elevator","east":if self.spiral{"spiral"}else{"return stairs"},"hall_width_m":2.4,"rear_room_clear_m2":back,"room_clear_m2":clear,"bays_m":dims,"floor_height_m":3.2,"gross_plate_m2":gross,"gross_plate_ft2":gross*10.76391,"floors_bottom_up":rooms}),
+            json!({"prop_density":self.prop_density.unwrap_or(0.55),"bend":self.bend,"corner":self.corner,"sides":sides,"hall_density":self.hall_density.unwrap_or(0.55),"rear_floors_bottom_up":rear,"window_counts":windows,"window":self.window,"balcony_count":balcony_count,"balcony_depth_m":1.55,"suites":units,"west":"elevator","east":if self.spiral{"spiral"}else{"return stairs"},"hall_width_m":2.4,"rear_room_clear_m2":back,"room_clear_m2":clear,"bays_m":dims,"floor_height_m":3.2,"gross_plate_m2":gross,"gross_plate_ft2":gross*10.76391,"floors_bottom_up":rooms}),
         )
     }
     pub fn build(self, p: &mut Project) -> Result<()> {
@@ -945,7 +980,12 @@ impl Scheme {
                             depth,
                             face,
                             if rear { cut.rear() } else { cut },
-                            (self.double(), self.hall_density.unwrap_or(0.55), lobby),
+                            (
+                                self.double(),
+                                self.hall_density.unwrap_or(0.55),
+                                lobby,
+                                self.prop_density.unwrap_or(0.55),
+                            ),
                         )?
                     }
                     let mut o = Object::new(&name, &key, along(width / 2., z + 3.2));
