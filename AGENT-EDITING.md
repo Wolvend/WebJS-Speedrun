@@ -106,6 +106,30 @@ The five weights cover density, base profile, crown profile, twist magnitude
 and handedness. Orientation and furniture are fixed within a batch so the
 comparison is about geometry. The ranker does not learn from screenshots.
 
+## Furniture and building schedules
+
+Use `maker_edit` with the current base revision and `ops` such as
+`[{"op":"arrange","id":"demo-0-0","seed":42,"lifestyle":"cinema","density":0.85}]`.
+This replaces the generated furniture on one unshared fitted loft floor.
+Use `side` west or east to restrict the change. Living rooms accept cinema,
+reader or seeded wildcard. Density 0..1 changes optional accessories in
+steps, scaled to the projected footprint. Preview with dry_run first.
+Inspect circulation for estimated area_m2 and area_ft2 inside the
+faceted envelope, before subtracting furniture. Collision bounds are
+approximate. Overrides on furniture must be reset first.
+
+For modular housing, preview
+`{"scheme":{"id":"wing","kind":"mixed","floors":4,"bays":5,"seed":42}}`
+with maker_inspect. Add `"op":"scheme"` to the inner object to build it.
+Kinds include apartment, hotel, mixed, retail and office. Choose 2..24
+levels and 3..16 bays. A single-loaded hall runs along local minus Z.
+The first room center is position. Each room has a 4 m square footprint,
+a rear opening and a 3.2 m floor pitch. Gross area includes both end
+cores. `{"op":"lift","id":"wing","floor":2}` relocates the car and
+opens the destination landing instantly. Floor numbers start at zero.
+These schematic rooms use separate modules from fitted lofts.
+They do not use the loft walk solver or model complete dwellings.
+
 ## Room circulation
 
 In Tower studies choose **Floor plan** to inspect the first ground floor.

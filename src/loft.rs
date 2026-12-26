@@ -24,7 +24,7 @@ pub struct Recipe {
 }
 pub(super) const H: f32 = 3.14;
 const N: usize = 16;
-fn point(i: usize, k: u8) -> [f32; 2] {
+pub(super) fn point(i: usize, k: u8) -> [f32; 2] {
     let (x, z) = (i as f32 * std::f32::consts::TAU / N as f32).sin_cos();
     let f = 1. + (1. - k as f32 / 8.) * (1. / x.abs().max(z.abs()) - 1.);
     [x * f, z * f]
@@ -265,7 +265,7 @@ pub fn build(p: &mut Project, r: Recipe) -> Result<()> {
                     && !matches!(r.room, interiors::Room::Exterior)
                     && matches!(i, 0 | 15 | 7 | 8);
                 put(
-                    "box",
+                    "pane",
                     [cx * 0.76, if open { 2.94 } else { 1.74 }, cz * 0.76],
                     [w * 0.764, if open { 0.39 } else { 2.8 }, 0.052],
                     rot,

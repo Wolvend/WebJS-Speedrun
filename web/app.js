@@ -72,6 +72,40 @@ const highlight=new THREE.Box3Helper(new THREE.Box3(),new THREE.Color('#f2d79c')
 highlight.visible=false;
 scene.add(highlight);
 const geometries={box:new THREE.BoxGeometry(1,1,1),cylinder:new THREE.CylinderGeometry(.5,.5,1,12),sphere:new THREE.SphereGeometry(.5,12,8),cone:new THREE.ConeGeometry(.5,1,12),torus:new THREE.TorusGeometry(.39,.11,8,18)};
+// Shared upholstery mesh. Project each edge onto a rounded inner cube.
+geometries.cushion=new THREE.BoxGeometry(1,1,1,5,5,5);
+{
+  const {position,normal}=geometries.cushion.attributes;
+  const p=new THREE.Vector3(),inner=new THREE.Vector3();
+  for(let i=0;i<position.count;i++){
+    p.fromBufferAttribute(position,i);
+    inner.copy(p).clampScalar(-.29,.29);
+    p.sub(inner).normalize();
+    normal.setXYZ(i,p.x,p.y,p.z);
+    inner.addScaledVector(p,.21);
+    position.setXYZ(i,inner.x,inner.y,inner.z);
+  }
+}
+geometries.woven=geometries.pane=geometries.spines=geometries.box;
+const loftGlass=new THREE.MeshBasicMaterial({transparent:true,opacity:.21,depthWrite:false});
+{
+  const points=[],indices=[];
+  for(let j=0;j<15;j++){
+    const a=j*2.4,c=Math.cos(a),s=Math.sin(a),r=.47-j*.024;
+    for(let k=0;k<=6;k++){
+      const t=k/6,d=r*t*t,w=.082*Math.sin(Math.PI*t),y=-.5+t*(1.29-r)-.36*t*t*t;
+      for(const side of [-1,0,1])points.push(c*d-s*w*side,y+(side===0?w*.42:0),s*d+c*w*side);
+      if(k)for(let q=0;q<2;q++){
+        const v=points.length/3-6+q;
+        indices.push(v,v+1,v+3,v+3,v+1,v+4);
+      }
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  g.setIndex(indices);g.computeVertexNormals();geometries.fronds=g;
+}
+
 const standard=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.76,metalness:.12});
 // Share the existing batches. Tag water and glazing once per instance.
 const reflection=new THREE.WebGLRenderTarget(1,1);
@@ -205,6 +239,23 @@ standard.onBeforeCompile=shader=>{
       if(edge<.26) paving=vec3(.056,.064,.069);
       diffuseColor.rgb=mix(paving,diffuseColor.rgb,smoothstep(.35-aa,.35+aa,edge));
     }
+    if(abs(surface+7.)<.25){
+      float ix=(boxPos.z+.5)*22.;
+      float tint=fract(sin(floor(ix)*32.3)*875.91);
+      diffuseColor.rgb=mix(vec3(.1,.21,.29),vec3(.91,.47,.18),tint);
+      if(fract(ix)<.09)diffuseColor.rgb*=.14;
+      if(abs(abs(boxPos.y)-.36)<.024)diffuseColor.rgb=vec3(.88,.65,.31);
+    }
+    if(abs(surface+4.)<.25){
+      vec2 q=boxPos.xz;
+      float edge=max(abs(q.x),abs(q.y));
+      vec2 tile=abs(fract(q*vec2(6.,9.)+.5)-.5);
+      float diamond=abs(tile.x+tile.y-.32);
+      float line=1.-smoothstep(.028,.048,diamond);
+      if(edge>.406)line=step(.44,edge)-step(.472,edge);
+      diffuseColor.rgb=mix(vec3(.55,.32,.16),vec3(.085,.036,.02),line);
+    }
+    if(abs(surface+5.)<.25)diffuseColor.rgb*=.87+.22*fract(sin(dot(floor(boxPos*230.),vec3(17.,83.,31.)))*4153.);
     if(surface>0.) diffuseColor.rgb*=vec3(.35,.53,.72);
   `).replace('#include <normal_fragment_begin>',`
     #include <normal_fragment_begin>
@@ -221,6 +272,15 @@ standard.onBeforeCompile=shader=>{
       vec3 ray=reflect(-normalize(vViewPosition),normal);
       float sky=smoothstep(-.45,.4,(vec4(ray,0.)*viewMatrix).y);
       outgoingLight=mix(outgoingLight,vec3(.38,.59,.76),.12+.42*sky);
+    }
+    if(abs(surface+6.)<.25){
+      vec2 uv=boxPos.zy+.5;
+      vec3 dusk=mix(vec3(.96,.32,.09),vec3(.05,.12,.27),uv.y);
+      float ridge=.38+.09*sin(uv.x*8.)+.055*sin(uv.x*22.);
+      if(length((uv-vec2(.65,.62))*vec2(1.85,1.))<.13)dusk=vec3(1.,.8,.42);
+      if(uv.y<ridge)dusk=vec3(.082,.073,.12);
+      if(uv.y<.22+.096*sin(uv.x*6.))dusk=vec3(.018,.025,.046);
+      outgoingLight=dusk;
     }
     if(surface>1.) outgoingLight+=vec3(1.55,.64,.19)*(surface-1.);
     if(abs(surface+1.)<.25 && useMirror && abs(worldPoint.y-waterY)<.015){
@@ -352,8 +412,9 @@ function showCounts(){
 function applyBatch(key,batch){
   if(meshes.get(key)?.userData.signature===batch.signature)return;
   dropBatch(key);
-  const mesh=buildMesh(batch,standard);
-  mesh.castShadow=mesh.receiveShadow=true;
+  const glass=batch.shape==='pane';
+  const mesh=buildMesh(batch,glass?loftGlass:standard);
+  mesh.castShadow=mesh.receiveShadow=!glass;
   if(key.endsWith('/decor')){
     mesh.userData.roomScale=batch.instances.reduce((s,o)=>Math.max(s,objects[o.id]?.scale||1),0);
   }
@@ -415,6 +476,10 @@ function buildMesh(batch,material,source=objects){
         const n=Math.sin(o.p[0]*12.99+o.p[1]*78.23+o.p[2]*41.7)*43758.54;
         finish[i]=.5+Math.max(0,n-Math.floor(n)-.7)*5;
       }else if(o.color==='#395867'&&batch.shape==='box'&&Math.abs(o.s[2]-.052)<.0001)finish[i]=-3;
+      else if(batch.shape==='spines')finish[i]=-7;
+      else if(o.color==='#364e69'&&batch.shape==='box')finish[i]=-6;
+      else if(batch.shape==='woven')finish[i]=-4;
+      else if(batch.shape==='cushion')finish[i]=-5;
       else if(o.color==='#ffc478')finish[i]=1.6;
       else if(!batch.heights && batch.shape==='box' && Math.min(...o.s)>.09 && Math.max(...o.s)>1)finish[i]=-2;
     }
@@ -962,6 +1027,12 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='scheme'){
+    const [kind='mixed',id=unique('wing'),floors='4',bays='5']=args;
+    await change([{op:'scheme',kind,id,floors:Number(floors),bays:Number(bays),seed:42,position:[target.x,0,target.z]}]);
+    select(id+'-car');return;
+  }
+  if(verb==='lift')return change([{op:'lift',id:args[0],floor:Number(args[1])}]);
   if(verb==='walk')return openWalk(text.trim().split(/\s+/)[1]);
   if(verb==='explore')return args[0]==='towers'?openStudies('',true):openStudies(args.join(' '),false);
   if(verb==='map'||raw.includes(' between ')||raw.includes(' separated by ')){
@@ -2646,6 +2717,11 @@ function stopWalk(){
 $('walk-close').onclick=()=>$('walk').close();
 $('walk').onclose=stopWalk;
 $('walk-floor').onchange=$('walk-refresh').onclick=()=>run(()=>openWalk($('walk-floor').value));
+$('walk-arrange').onclick=()=>run(async()=>{
+ const id=$('walk-floor').value;
+ await change([{op:'arrange',id,seed:revision,density:Number($('room-density').value),lifestyle:$('room-life').value}]);
+ await openWalk(id);
+});
 async function openWalk(id){
   stopWalk();
   const ticket=walkTicket, picker=$('walk-floor'), map=$('walk-map');
@@ -2677,7 +2753,7 @@ async function openWalk(id){
   for(const room of plan.rooms){
     const b=$('walk-'+room.side);
     b.disabled=!room.reachable;
-    b.textContent=room.reachable?'Walk from '+room.side+' · '+room.meters.toFixed(2)+' m':room.side+' blocked';
+    b.textContent=room.reachable?'Walk from '+room.side+' · '+room.meters.toFixed(2)+' m · '+Math.round(room.area_ft2)+' ft²':room.side+' blocked';
     b.onclick=()=>{
       cancelAnimationFrame(walkFrame);
       const path=room.path.concat(plan.exit_path?.slice().reverse()||[]);

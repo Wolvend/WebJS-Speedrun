@@ -14,6 +14,8 @@ mod skyline;
 mod ribbon;
 mod loft;
 mod circulation;
+mod arrange;
+mod scheme;
 mod traverse;
 mod spatial;
 mod rank;
@@ -94,6 +96,7 @@ fn catalog() -> &'static [Prefab] {
         models.push(shore::apron());
         models.extend(blocks::models());
         models.extend(stairs::models());
+        models.extend(scheme::models());
         models.push(world::terrain());
         models
     })
@@ -204,6 +207,9 @@ struct AtRevision { base_revision: u64 }
 #[derive(Debug, Deserialize)]
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
+    Arrange(arrange::Request),
+    Scheme(scheme::Scheme),
+    Lift{id:String,floor:usize},
     ImportModel{id:String,key:String,detail:Option<u8>,scale:Option<f32>,#[serde(default)] paint:BTreeMap<String,String>},
     DeriveModel{id:String,source:String,#[serde(default)] patches:builder::Overrides},
     Timeline{fps:Option<u8>,frames:Option<u32>,tracks:Option<BTreeMap<String,Option<speedrun_timeline::Track>>>},
@@ -405,7 +411,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         Op::Compose(r)=>spatial::build(objects,r)?,
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::PreferRooms(_)|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Lift{..}|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -557,6 +563,9 @@ impl State {
                 }
                 Op::Key{id,frame,value}=>motion::key(&mut next,id,frame,value)?,
                 Op::Clear=>{next.objects.clear();next.timeline=Default::default();}
+                Op::Scheme(r)=>r.build(&mut next)?,
+                Op::Lift{id,floor}=>scheme::call(&mut next,&id,floor)?,
+                Op::Arrange(r)=>arrange::arrange(&mut next,r)?,
                 Op::AddParts{model,nodes,count,step}=>builder::append(&mut next,model,nodes,count.unwrap_or(1),step)?,
                 Op::DefineModel{id,definition}=>builder::define(&mut next,id,definition)?,
                 Op::EditPart{model,part,instance,patch,reset}=>builder::edit(&mut next,model,part,instance,patch,reset)?,
@@ -921,7 +930,7 @@ mod tests{
     use super::*;
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
-        assert_eq!(catalog().len(),167);
+        assert_eq!(catalog().len(),170);
         for (id,kit) in library::kits(){
             assert!(!kit.members.is_empty());
             let mut project=Project::empty();

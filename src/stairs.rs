@@ -56,6 +56,36 @@ pub fn models() -> Vec<Prefab> {
                 panel([-0.83, 0.66, -0.37], [0.08, 0.96, 2.72], steel);
                 panel([-0.16, 0.66, 0.96], [1.26, 0.96, 0.08], steel);
             }
+            if top {
+                panel([0., 3.14, 0.], [4., 0.12, 4.], tread);
+                panel([1.94, 2.15, 0.], [0.12, 1.86, 4.], steel);
+                panel([0., 2.15, -1.94], [3.88, 1.86, 0.12], steel);
+                for z in [-1.275, 1.275] {
+                    panel([-1.94, 2.15, z], [0.12, 1.86, 1.45], steel);
+                }
+                panel([-1.94, 2.79, 0.], [0.12, 0.58, 1.1], steel);
+            }
+            // Guard the entrance to a dedicated stair corridor.
+            if !top {
+                for (x, run, start) in [(-0.79, -1., 0.), (1.8, 1., 1.6)] {
+                    for t in [0., 0.5, 1.] {
+                        panel(
+                            [x, 0.74 + start + t * 1.6, run * (2. * t - 1.)],
+                            [0.045, 1.0, 0.045],
+                            steel,
+                        );
+                    }
+                }
+                for (x, direction, start) in [(-0.79, 1., 0.), (1.8, -1., 1.6)] {
+                    parts.push(Part {
+                        shape: "box".into(),
+                        p: [x, 2.01 + start, 0.],
+                        s: [0.065, 0.065, 2.56],
+                        color: accent.into(),
+                        r: [direction * 38.66, 0., 0.],
+                    });
+                }
+            }
             Prefab {
                 id: format!("core-{name}"),
                 name: format!("Stair core {name}"),

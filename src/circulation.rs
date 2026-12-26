@@ -108,7 +108,7 @@ fn point(k: usize) -> [f32; 2] {
 }
 
 // Reuse one spatial shortlist for every floor in a tower.
-fn neighbors<'a>(p: &'a Project, floor: &Object) -> Result<Vec<&'a Object>> {
+pub(super) fn neighbors<'a>(p: &'a Project, floor: &Object) -> Result<Vec<&'a Object>> {
     let reach = floor.scale * 6.0 + 0.35;
     let mut result = Vec::new();
     for o in p.objects.values().filter(|o| o.heights.is_empty()) {
@@ -232,7 +232,7 @@ fn inspect_near(p: &Project, id: &str, draw: bool, nearby: &[&Object]) -> Result
             }
         }
         if b.p[1] - b.s[1] / 2. >= 2.24
-            || b.p[1] + b.s[1] / 2. <= 0.341
+            || b.p[1] + b.s[1] / 2. <= 0.365
             || b.shape.starts_with("deck")
         {
             continue;
@@ -306,6 +306,21 @@ fn inspect_near(p: &Project, id: &str, draw: bool, nearby: &[&Object]) -> Result
         if draw {
             room["path"] = json!(path)
         }
+        // Integrate the faceted inner envelope from the room face of the partition.
+        let k = deck.shape.as_bytes()[5] - b'0';
+        let mut area = 0.;
+        for j in 0..4 {
+            let [a, b] = loft::point(j, k);
+            let [c, d] = loft::point(j + 1, k);
+            let left = a.max(2.77 / 6.08);
+            if c > left {
+                let upper = b + (d - b) * (left - a) / (c - a);
+                area += (c - left) * (upper + d) * 6.08 * 4.18;
+            }
+        }
+        area *= floor.scale * floor.scale;
+        room["area_m2"] = json!(area);
+        room["area_ft2"] = json!(area * 10.76391);
         rooms.push(room);
     }
     let mut edges = vec![];

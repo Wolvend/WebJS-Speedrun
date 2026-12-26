@@ -58,6 +58,12 @@ async function run(){
       }
     }
     console.log('Loft',estimate,'median MCP dry runs in ms (ribbon,loft)',samples.map(a=>a.sort((a,b)=>a-b)[10]));
+    const scheme={id:'hotel',kind:'hotel',floors:4,bays:5,seed:42};
+    const wingSchedule=data(await rpc('maker_inspect',{scheme}));
+    assert.equal(wingSchedule.gross_plate_m2,160);
+    assert.equal(wingSchedule.floors_bottom_up.length,4);
+    const lift=await rpc('maker_edit',{base_revision:0,dry_run:true,ops:[{op:'scheme',...scheme},{op:'lift',id:'hotel',floor:2}]});
+    assert.equal(lift.isError,false,JSON.stringify(lift).slice(0,250));
     const plan={op:'build',id:'shop',plan:'SES/WBW/RTR',yaw:37,seed:1};
     const blocks=await rpc('maker_edit',{base_revision:0,dry_run:true,view:'iso',ops:[plan,
       {op:'build',target:'shop-0-2',face:'right',piece:'bay-entry',count:2,id:'wing'},
@@ -289,6 +295,12 @@ async function run(){
       assert.equal(recovered.reachable,open.rooms);
       revisionAfterProbe=recovered.revision;
     }
+    const arranged=await rpc('maker_edit',{base_revision:revisionAfterProbe,ops:[{op:'arrange',id:'study-0-0',seed:42}]});
+    assert.equal(arranged.isError,false,JSON.stringify(arranged).slice(0,300));
+    const refit=await access();
+    assert.equal(refit.reachable,open.rooms);
+    await rpc('maker_history',{base_revision:refit.revision,action:'undo'});
+    revisionAfterProbe=(await access()).revision;
     const roomsVote=await rpc('maker_edit',{base_revision:revisionAfterProbe,ops:[{op:'prefer_rooms',winner:43,loser:42}]});
     assert.equal(roomsVote.isError,false);
     const trained=await towers();
