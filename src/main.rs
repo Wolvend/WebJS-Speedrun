@@ -12,6 +12,7 @@ mod stock;
 mod blocks;
 mod skyline;
 mod ribbon;
+mod loft;
 mod stairs;
 mod interiors;
 mod mcp;
@@ -206,6 +207,7 @@ enum Op {
     ModelLevel{id:String,level:u8},
     Build(blocks::Build),
     Skyline(skyline::Recipe),
+    Loft(loft::Recipe),
     Furnish{id:String,room:interiors::Room,#[serde(default)]seed:u32},
     Generate(world::Recipe),
     Transform {
@@ -388,7 +390,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         }
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -510,8 +512,9 @@ impl State {
         if e.ops.is_empty()||e.ops.len()>256{return Err("Use 1 to 256 ops per batch".into());}
         let mut next=self.project.clone();
         for op in e.ops {
-            if matches!(&op,Op::Skyline(_)|Op::Build(_)|Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
+            if matches!(&op,Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
+                Op::Loft(r)=>loft::build(&mut next,r)?,
                 Op::Skyline(r)=>skyline::build(&mut next,r)?,
                 Op::Build(b)=>blocks::build(&mut next,b)?,
                 Op::ImportModel{id,key,detail,scale,paint}=>{
@@ -690,7 +693,7 @@ fn handle(mut req:Request,state:&mut State,host:&str,ushbar:Option<&str>) {
                     let (lo,hi)=bounds(&Object::new("preview",&p.id,[0.;3])).unwrap();
                     json!({"id":p.id,"name":p.name,"category":p.category,"parts":facade::model(&Object::new("preview",&p.id,[0.;3])).unwrap().parts.len(),"bounds":{"min":lo,"max":hi}})
                 }).collect();
-                json_response(req,200,json!({"catalog":rows}));
+                json_response(req,200,json!({"catalog":rows,"profiles":loft::profiles()}));
             }
             "/favicon.ico"=>respond(req,204,"image/x-icon",vec![]),
             _=>json_response(req,404,json!({"error":"Not found"}))

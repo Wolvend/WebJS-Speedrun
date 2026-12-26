@@ -38,6 +38,23 @@ async function run(){
       ['maker_edit',{base_revision:0,ops:[{op:'read_file',path:'elsewhere'}]}]
     ])assert.equal((await rpc(name,args)).isError,true);
     assert.equal(data(await rpc('maker_inspect',{})).revision,0);
+    const loft={id:'pair',seed:5,density:.8,room:'auto'};
+    const estimate=data(await rpc('maker_inspect',{loft}));
+    assert.equal(estimate.repeat_facades,0);
+    assert.equal(data(await rpc('maker_inspect',{loft:{...loft,variety:1}})).repeat_facades,19);
+    const dry=op=>rpc('maker_edit',{base_revision:0,dry_run:true,ops:[op]});
+    assert.equal((await dry({op:'loft',...loft,max_parts:estimate.parts-1})).isError,true);
+    assert.equal(data(await dry({op:'loft',...loft,economy:true})).instances,estimate.economy_parts);
+    const samples=[[],[]];
+    for(let i=0;i<23;i++){
+      for(const j of [i%2,1-i%2]){
+        const start=performance.now();
+        const reply=await dry(j?{op:'loft',...loft,max_parts:estimate.parts}:{op:'skyline',style:'ribbon',...loft});
+        if(i>=2)samples[j].push(performance.now()-start);
+        assert.equal(data(reply).instances,j?estimate.parts:2214);
+      }
+    }
+    console.log('Loft',estimate,'median MCP dry runs in ms (ribbon,loft)',samples.map(a=>a.sort((a,b)=>a-b)[10]));
     const plan={op:'build',id:'shop',plan:'SES/WBW/RTR',yaw:37,seed:1};
     const blocks=await rpc('maker_edit',{base_revision:0,dry_run:true,view:'iso',ops:[plan,
       {op:'build',target:'shop-0-2',face:'right',piece:'bay-entry',count:2,id:'wing'},

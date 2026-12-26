@@ -132,7 +132,7 @@ pub(super) fn resolve(def: &Definition, overrides: &Overrides, level: u8) -> Res
         }
         if !valid_id(&n.id)
             || frames.contains_key(n.id.as_str())
-            || !matches!(
+            || !matches!(n.shape.as_bytes(), [b'd',b'e',b'c',b'k',b'r'|b's',b'0'..=b'8']) && !matches!(
                 n.shape.as_str(),
                 "box" | "sphere" | "cylinder" | "cone" | "torus"
             )

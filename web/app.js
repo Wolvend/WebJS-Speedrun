@@ -1280,6 +1280,18 @@ setInterval(async()=>{
   try{
     const [c,kits]=await Promise.all([api('/api/catalog'),api('/api/kits')]);
     catalog=c.catalog;
+    // Rust supplies the perimeter shared by slabs, railings and glazing.
+    c.profiles.forEach((points,k)=>{
+      for(const kind of ['r','s']){
+        const shape=new THREE.Shape(points.map(([x,z])=>new THREE.Vector2(x/2,-z/2)));
+        if(kind==='r'){
+          const hole=new THREE.Path();
+          hole.absellipse(0,0,1.45/16,1.45/11,0,Math.PI*2,true);
+          shape.holes.push(hole);
+        }
+        geometries['deck'+kind+k]=new THREE.ExtrudeGeometry(shape,{depth:1,bevelEnabled:false,curveSegments:12}).translate(0,0,-.5).rotateX(-Math.PI/2);
+      }
+    });
     $('kit-list').replaceChildren(...kits.matches.map(kit=>button(kit.name+' · '+kit.count,'action',()=>{
       recipeId=kit.id;
       setTool('stamp');
@@ -1419,6 +1431,7 @@ function blockOp(){
   if(refit)return {op:'furnish',id:selected,room,seed};
   const op={op:'build',id:unique('block'),room,seed},turn=+$('block-turn').value;
 
+  if(wild&&$('mass').value==='loft')return {...op,op:'loft',density:+$('mass-density').value/100,position:blockOrigin,yaw:turn*90};
   if(wild)return {...op,op:'skyline',style:$('mass').value,density:+$('mass-density').value/100,position:blockOrigin,yaw:turn*90};
   if(join){op.target=selected;op.turn=turn}
   else{op.position=blockOrigin;op.yaw=turn*90}
@@ -1522,7 +1535,7 @@ function previewDraft(){
     try{
       const result=await api('/api/draft',edit);
       if(version!==draftVersion)return;
-      const wild=ops[0].op==='skyline';
+      const wild=['skyline','loft'].includes(ops[0].op);
       for(const batch of Object.values(result.batches))previewGroup.add(buildMesh(batch,wild?standard:previewMaterial,result.sources));
       if(wild){
         const box=new THREE.Box3().setFromObject(previewGroup);
