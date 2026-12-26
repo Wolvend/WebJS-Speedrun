@@ -664,6 +664,8 @@ mod tests {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Kit {
+    pub depth: Option<f32>,
+    pub tip: Option<f32>,
     pub id: String,
     pub piece: String,
     pub width: Option<f32>,
@@ -677,6 +679,8 @@ pub struct Kit {
     #[serde(default)]
     pub finish: Finish,
 }
+#[path = "corner.rs"]
+mod corner;
 const PIECES: [&str; 9] = [
     "picture", "bedroom", "office", "balcony", "entry", "shop", "vent", "stair", "cornice",
 ];
@@ -685,7 +689,7 @@ impl Kit {
         let w = self.width.unwrap_or(4.8);
         if !valid_id(&self.id)
             || self.id.len() > 60
-            || !range(w, 4., 7.)
+            || (!corner::CORNERS.contains(&self.piece.as_str()) && !range(w, 4., 7.))
             || !(1..=32).contains(&self.count.unwrap_or(1))
             || !range(self.yaw, -36000., 36000.)
         {
@@ -713,6 +717,12 @@ impl Kit {
             end: 0,
         };
         let [stone, wood, metal, base] = face.palette();
+        if corner::CORNERS.contains(&self.piece.as_str()) {
+            return self.wedge(face.palette());
+        }
+        if self.depth.is_some() || self.tip.is_some() {
+            return Err("Use depth and tip on corner pieces only".into());
+        }
         match self.piece.as_str() {
             piece if WINDOWS.contains(&piece) => {
                 face.window_panel(piece, w, 0., &mut add);
@@ -755,8 +765,14 @@ impl Kit {
     pub fn inspect(&self) -> Result<Value> {
         let def = self.definition()?;
         let n = self.count.unwrap_or(1);
+        let anchors = if corner::CORNERS.contains(&self.piece.as_str()) {
+            let (w, d, t) = self.triangle()?;
+            Some(json!({"local_xz":[[-w/2.,0.],[w/2.,0.],[w*(t-0.5),d]],"area_m2":w*d/2.}))
+        } else {
+            None
+        };
         Ok(
-            json!({"parts":def.nodes.len(),"instances":def.nodes.len()*n,"span_m":self.width.unwrap_or(4.8)*n as f32,"pieces":PIECES,"windows":WINDOWS}),
+            json!({"corners":corner::CORNERS,"anchors":anchors,"parts":def.nodes.len(),"instances":def.nodes.len()*n,"span_m":self.width.unwrap_or(4.8)*n as f32,"pieces":PIECES,"windows":WINDOWS}),
         )
     }
     pub fn build(self, p: &mut Project) -> Result<()> {
@@ -795,6 +811,8 @@ impl Samples {
         for piece in PIECES.into_iter().chain(WINDOWS) {
             let k = Kit {
                 id: "preview".into(),
+                depth: None,
+                tip: None,
                 piece: piece.into(),
                 width: None,
                 count: None,

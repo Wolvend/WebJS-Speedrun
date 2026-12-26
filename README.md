@@ -302,3 +302,13 @@ These are schematic models without building-code certification.
 * Virtual MCP accepts numeric `bend` and optional `corner` on scheme for both inspect and edit. Zero keeps the straight layout. Use up to 15 degrees per seam and 150 total, or 35 degrees at a single corner.
 
 Rooms widen to preserve furniture clearance. The included angle is split across each joint using tapered floor and ceiling panels. The curve is faceted. Bent buildings use plain ceiling slabs for the roof and omit the straight decorative crown. Estimated room areas use mid-depth widths. Large double-sided wings can reach the project model limit earlier than straight wings.
+
+### Triangular building pieces
+
+Use `corner glass 6 3 0.25 45` in the editor. Arguments are type, base width in metres, depth, tip fraction and yaw in degrees. Choose triangle, glass, wall, balcony or roof. The base centre sits at the viewport target on the ground. Move or snap the instance to your building. The base stays open so a room can connect.
+
+For virtual MCP use maker_inspect with facade_kit, then maker_edit with the same fields and op facade_kit. The types are triangle, corner_glass, corner_wall, corner_balcony and corner_roof. Each returns three local XZ anchors and the footprint area in preview. Width spans 1–16 m and depth 0.5–12 m. Tip 0 and 1 make opposite right triangles. Tip 0.5 centres the point. Repeat with count to share one model definition.
+
+```json
+{"op":"facade_kit","piece":"corner_glass","id":"point","width":6,"depth":3,"tip":0.25,"yaw":45,"position":[0,3.2,0]}
+```

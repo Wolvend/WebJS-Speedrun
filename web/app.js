@@ -1113,6 +1113,13 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='corner'){
+    const [type='glass',w='4.8',d='3',tip='0.5',angle='0']=args,id=unique('corner');
+    const numbers=[w,d,tip,angle].map(Number);
+    if(!numbers.every(Number.isFinite))throw Error('corner glass 5 3 0.5 0');
+    await change([{op:'facade_kit',id,piece:type==='triangle'?type:'corner_'+type,width:+w,depth:+d,tip:+tip,yaw:+angle,position:[target.x,0,target.z]}]);
+    select(id);return;
+  }
   if(verb==='facades'||verb==='windows'){ $('elev-page').value=verb==='windows'?'1':'0';return openElevations();}
   if(verb==='section')return section(args[0],Number(args[1]??1),Number(args[2]??0));
   if(verb==='scheme'){
