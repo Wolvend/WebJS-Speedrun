@@ -21,8 +21,23 @@ const ocean=process.argv[3]==='coast';
  const terrain=Object.values(p.objects).filter(o=>o.heights);
  console.log('terrain tiles',terrain.length,'peak metres',Math.max(...terrain.map(o=>Math.max(...o.heights)*o.scale)));
  if(ocean){
-   const g=new Map();
-   for(const o of terrain){
+   const g=new Map(),water=new Map();
+   for(const o of terrain)for(const [i,width,y] of o.streams||[]){
+     const x=o.position[0]+(i%33-16)*20,z=o.position[2]+(Math.floor(i/33)-16)*20;
+     const key=x+10000*z;
+     if(water.has(key))assert.deepEqual(water.get(key),[width,y]);
+     water.set(key,[width,y]);
+   }
+   assert.ok(water.size>0);
+   const steps=[20,-20,200000,-200000,199980,-199980];
+   for(const [key,[w,h]] of water){
+     if(h>0)assert(steps.some(d=>{
+       const next=water.get(key+d);
+       return next&&next[0]>=w&&next[1]<h;
+     }),'Trapped reach '+key);
+   }
+   console.log('Checked downstream paths at',water.size,'river samples');
+   for(const o of terrain.filter(o=>o.scale<10)){
      const n=Math.sqrt(o.heights.length),step=100*o.scale/(n-1);
      o.heights.forEach((v,i)=>{
        const x=Math.round(o.position[0]+(i%n-(n-1)/2)*step);
@@ -39,9 +54,9 @@ const ocean=process.argv[3]==='coast';
  await page.waitForFunction(()=>+document.querySelector('#motion-frame').max>500);
  for(const [name,eye,target] of [
   ['station',[x+19*Math.sin(a)-14*Math.cos(a),y+5,z+19*Math.cos(a)+14*Math.sin(a)],[x,y+1,z]],
-  ...(ocean?[['route',[45,196,-491],[0,38,0]],['town',[-93,64,-225],[x,9,-115]],['range',[260,415,-1080],[0,260,300]]]:[['route',[15,280,Math.sign(z)*342],[0,10,0]],['town',[-96,83,Math.sign(z)*112],[-205,6,0]]])
+  ...(ocean?[['horizon',[1350,1180,-3220],[0,330,1020]],['beach',[1210,245,-550],[980,24,20]],['estuary',[-781,273,-288],[-657,23,111]],['headwaters',[-440,1480,180],[-360,240,865]],['route',[45,196,-491],[0,38,0]],['town',[-93,64,-225],[x,9,-115]],['range',[260,415,-1080],[0,260,300]]]:[['route',[15,280,Math.sign(z)*342],[0,10,0]],['town',[-96,83,Math.sign(z)*112],[-205,6,0]]])
  ]){
- const data=await page.evaluate(({eye,target,ocean})=>speedrunMaker.capturePair(1440,810,{eye,target,far:ocean?4800:895}).color,{eye,target,ocean});
+ const data=await page.evaluate(({eye,target,ocean})=>speedrunMaker.capturePair(1440,810,{eye,target,far:ocean?13500:895}).color,{eye,target,ocean});
  fs.writeFileSync('artifacts/'+(ocean?'ocean-':'basin-')+name+'.png',Buffer.from(data,'base64'));
  }
  const keys=p.timeline.tracks['line-tram'].keys;

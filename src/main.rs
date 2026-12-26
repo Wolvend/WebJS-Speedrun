@@ -22,6 +22,8 @@ mod rank;
 mod forge;
 mod transit;
 mod basin;
+mod runoff;
+mod terrain_light;
 mod kit;
 mod stairs;
 mod interiors;
@@ -129,6 +131,9 @@ struct Object {
     #[serde(default,skip_serializing_if="biome::Biome::defaulted")] biome:biome::Biome,
     #[serde(default,skip_serializing_if="Option::is_none")] snow_line:Option<f32>,
     #[serde(default,skip_serializing_if="Option::is_none")] greenery:Option<f32>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] streams:Vec<[f32;3]>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] daylight:Vec<u8>,
+    #[serde(default)] seaside:bool,
     #[serde(default)] mountain:bool,
     #[serde(default,skip_serializing_if="Vec::is_empty")] parking:Vec<parking::Lot>,
     #[serde(default,skip_serializing_if="Option::is_none")] circle:Option<[f32;3]>,
@@ -139,7 +144,7 @@ struct Object {
 }
 impl Object {
     fn new(id: &str, name: &str, position: V) -> Self {
-        Self { id:id.into(), prefab:name.into(), overrides:Default::default(),level:None,resolved:None, position, yaw:0., scale:1., color:None, variant:None, roads:vec![], woodland:None, biome:Default::default(), snow_line:None, greenery:None, mountain:false, parking:vec![], circle:None, routes:vec![], village:false, streets:None, heights:vec![] }
+        Self { id:id.into(), prefab:name.into(), overrides:Default::default(),level:None,resolved:None, position, yaw:0., scale:1., color:None, variant:None, roads:vec![], woodland:None, biome:Default::default(), snow_line:None, greenery:None, streams:vec![], daylight:vec![],seaside:false,mountain:false, parking:vec![], circle:None, routes:vec![], village:false, streets:None, heights:vec![] }
     }
 }
 
@@ -287,6 +292,8 @@ fn validate_objects(objects:&Objects)->Result<usize> {
         if (o.mountain||!o.roads.is_empty()||o.woodland.is_some()) && (o.heights.is_empty()||!ecology::valid(&o.roads)||o.woodland.is_some_and(|f|!range(f,0.,1.))){return Err("Invalid region features".into());}
         if !o.routes.is_empty() && (!o.village||o.streets.is_none()||o.routes.len()>8||o.routes.iter().any(|l|!(2..=65).contains(&l.len())||l.iter().flatten().any(|v|!range(*v,0.,1.)))){return Err("Invalid street routes".into());}
         if o.streets.is_some_and(|n|o.heights.is_empty()||!(1..=48).contains(&n)){return Err("Invalid street grid".into());}
+        if !o.daylight.is_empty()&&(!o.mountain||o.daylight.len()!=o.heights.len()){return Err("Invalid terrain lighting".into());}
+        if !o.streams.is_empty() && (!o.mountain||o.streams.len()>o.heights.len()||o.streams.iter().any(|&[i,w,h]|i.fract()!=0.||i<0.||i>=o.heights.len() as f32||!range(w,0.01,20.)||!range(h,0.,65536.))){return Err("Invalid drainage samples".into());}
         if !o.heights.is_empty(){
             if o.prefab!="terrain-patch"||!matches!(o.heights.len(),1089|4225)||o.heights.iter().any(|h|!range(*h,-65536.,65536.)){return Err("Invalid terrain patch".into());}
             parts+=o.heights.len();
@@ -965,7 +972,7 @@ mod tests{
     use super::*;
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
-        assert_eq!(catalog().len(),171);
+        assert_eq!(catalog().len(),172);
         for (id,kit) in library::kits(){
             assert!(!kit.members.is_empty());
             let mut project=Project::empty();

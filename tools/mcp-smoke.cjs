@@ -51,7 +51,20 @@ async function run(){
     assert.equal(basinPlan.stations.length,2);
     const coastPlan=data(await rpc('maker_inspect',{basin:{...basin,ocean:true}}));
     assert.ok(coastPlan.site_checks.every(s=>s.min_depth_m>=5));
+    const {cut,deposited,exported}=coastPlan.rivers.sediment_m3;
+    assert.ok(cut>0&&Math.abs(cut-deposited-exported)<cut*1e-8);
+    assert.ok(coastPlan.rivers.mouths>0&&coastPlan.rivers.confluences>0);
     console.log(coastPlan);
+    const arid=data(await rpc('maker_inspect',{basin:{...basin,ocean:true,rain:0,rays:0,far:false}}));
+    assert.equal(arid.rivers.metres,0);
+    const coastTimes=[[],[]];
+    for(let i=0;i<6;i++)for(const rays of i%2?[0,6]:[6,0]){
+      const start=performance.now();
+      const check=data(await rpc('maker_inspect',{basin:{...basin,ocean:true,rays}}));
+      if(i)coastTimes[+!!rays].push(performance.now()-start);
+      assert.deepEqual(check.rivers,coastPlan.rivers);
+    }
+    console.log('Coast median inspect ms, rays 0 and 6',coastTimes.map(t=>t.sort((a,b)=>a-b)[2]));
     const startOcean=performance.now();
     const ocean=data(await rpc('maker_edit',{base_revision:0,dry_run:true,ops:[{op:'basin',...basin,ocean:true}]}));
     console.log("Coast",ocean.instances,"instances, dry run ms",performance.now()-startOcean);

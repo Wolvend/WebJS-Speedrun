@@ -394,3 +394,27 @@ Use the inner object with `"op":"basin"` in maker_edit. Use dry_run to verify pr
 - Ocean mode uses a 640 m core with 10 m terrain sampling and 19 neighbouring patches sampled at 20 m. Peaks controls the outer height scale (350–1600 m). Spacing sets approximate ridge spacing (280–1800 m). Actual summit heights and positions depend on the seed and erosion. Grid runoff and downhill sediment redistribution are visual approximations.
 - The coast uses 96 m cargo vessels, fixed quay layouts and an animated passenger shuttle. Ships are stationary. The solver assumes two opposed settlements with road grids and straight quays. There is no regional freight economy or automatic worldwide network.
 - Run `node tools/basin-smoke.cjs URL coast` on a disposable empty editor for browser checks and captures. Omit coast for the inland version.
+
+### Coastal drainage
+
+The ocean recipe computes a drainage graph on the 20 m regional mesh before splitting tiles. The 640 m port and rail patch is protected. The separate inland lake recipe has no regional river pass. Try maker_inspect with the following arguments.
+
+```json
+{"basin":{"id":"line","ocean":true,"seed":42,"density":0.85,"rain":1,"erodibility":1,"catchment":180}}
+```
+
+The catchment threshold (40–3000 upstream cells of 400 m² each) determines where visible channels begin. Rain (0–3, zero disables regional rivers) scales effective runoff and channel width. Erodibility (0–2) scales the stream-power step. Both are relative controls. Changing the threshold changes visible channels without rerouting the watershed.
+
+A coastal priority flood resolves depressions. Upstream area accumulates in reverse drainage order. Four implicit stream-power steps use the same graph, with slope failure and downstream sediment transport. The sediment totals cover this interval only, excluding depression filling, preliminary terrain erosion and the final rendered channel cross sections. This is a procedural approximation without geological timescale calibration, fluid dynamics or real-world elevation inputs.
+
+The formulation draws on [Landlab’s Fastscape stream-power model](https://landlab.readthedocs.io/en/latest/generated/api/landlab.components.stream_power.fastscape_stream_power.html) and [erosion and deposition tutorial](https://landlab.readthedocs.io/en/latest/tutorials/landscape_evolution/erosion_deposition/erosion_deposition_component.html). The implementation is native Rust and adds no runtime dependencies.
+
+### Coastal view and terrain lighting
+
+Run `coast line 42 0.85 6 far` on an empty project. The last two arguments are sky samples per regional vertex and distance mode. Use `0 near` for a faster preview. In maker_inspect or maker_edit, add these optional basin fields to the ocean recipe.
+
+- `waves` (0–2, default 1) controls the shoreline retreat approximation. Rock resistance, relative exposure and alongshore redistribution drive beach and cliff profiles. Zero stops this retreat pass. This does not simulate tides or coastal engineering.
+- `far` (default true) adds five coarse 100 m patches. The resulting terrain spans 9.6 km across. Only the regional grid computes catchments. The horizon is scenery and its coarse edges can differ from the main mesh between samples.
+- `rays` (0–16, default 6) bakes a diffuse sky visibility estimate with one secondary terrain bounce over the 20 m regional grid. Zero skips it. The bake stores one byte per sampled terrain vertex before serialization. The central patch, distant scenery, buildings and trees are outside the bake. Rays exiting the regional grid see open sky. The interactive renderer uses WebGL rasterization.
+
+Testing uses `cargo test --locked`, `node tools/mcp-smoke.cjs` and `node tools/basin-smoke.cjs URL coast`. The MCP test measures the median of five timed inspections per lighting setting after warm-up. These timings exclude rendering.

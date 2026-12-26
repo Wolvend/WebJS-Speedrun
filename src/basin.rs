@@ -6,6 +6,12 @@ pub struct Request {
     id: String,
     seed: u32,
     ocean: bool,
+    rays: u8,
+    far: bool,
+    waves: f32,
+    catchment: u32,
+    rain: f32,
+    erodibility: f32,
     peaks: f32,
     spacing: f32,
     density: f32,
@@ -20,6 +26,12 @@ impl Default for Request {
             id: "lake".into(),
             seed: 42,
             ocean: false,
+            rays: 6,
+            far: true,
+            waves: 1.,
+            catchment: 180,
+            rain: 1.,
+            erodibility: 1.,
             peaks: 910.,
             spacing: 740.,
             density: 0.8,
@@ -38,6 +50,13 @@ fn noise(x: u32) -> f32 {
 fn smooth(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     t * t * (3. - 2. * t)
+}
+// Reject a planting site if the terrain under a 6 m crown is steeper
+// than the forest limit. Use the same triangulation as the renderer.
+fn tree_slope(at: impl Fn(f32, f32) -> f32) -> bool {
+    let dx = at(3., 0.) - at(-3., 0.);
+    let dz = at(0., 3.) - at(0., -3.);
+    dx.hypot(dz) > 4.2
 }
 fn sample(map: &[f32], x: f32, z: f32) -> f32 {
     world::sample(map, 65, x / 640. + 0.5, z / 640. + 0.5)
@@ -193,7 +212,7 @@ impl Request {
                             (coast - z) * 0.24 * (1. + 0.36 * wave(0.034) + 0.23 * wave(0.056));
                         return -depth.min(40.);
                     }
-                    let shelf = ((z - coast) * 0.65).clamp(-24., 4.);
+                    let shelf = ((z - coast) * (0.65 - 0.49 * bay)).clamp(-24., 4.);
                     let highlands = smooth((z - 92. + bay * 62.) / 164.);
                     return shelf
                         + highlands * self.relief * folds * 0.78
@@ -330,6 +349,16 @@ impl Request {
         if !(350.0..=1600.).contains(&self.peaks) || !(280.0..=1800.).contains(&self.spacing) {
             return Err("peaks 350..1600 m, spacing 280..1800 m".into());
         }
+        if !(0.0..=3.).contains(&self.rain) || !(0.0..=2.).contains(&self.erodibility) {
+            return Err("rain 0..3, erodibility 0..2".into());
+        }
+        if !(40..=3000).contains(&self.catchment) {
+            return Err("Catchment must be 40..3000 cells".into());
+        }
+        if self.rays > 16 || !(0.0..=2.).contains(&self.waves) {
+            return Err("rays 0..16, waves 0..2".into());
+        }
+        let mut rivers = Value::Null;
         let mut map = self.land();
         if self.ocean {
             for i in (1..64).step_by(2) {
@@ -340,13 +369,14 @@ impl Request {
                 let j = 4160 + i;
                 map[j] = (map[j - 1] + map[j + 1]) * 0.5;
             }
-            self.ranges(p, &map)?;
+            rivers = self.ranges(p, &map)?;
         }
         let (points, ground, side) = self.line(&map)?;
         let id = |suffix: &str| format!("{}-{suffix}", self.id);
         let mut g = Object::new(&id("ground"), "terrain-patch", [0.; 3]);
         g.scale = 6.4;
         g.mountain = true;
+        g.seaside = self.ocean;
         g.woodland = Some(1.);
         g.snow_line = Some(if self.ocean { 1. } else { 0.32 });
         g.biome = biome::Biome::Alpine;
@@ -356,7 +386,11 @@ impl Request {
         let mut water = Object::new(&id("water"), "water-plane", [0., -4., 0.]);
         water.scale = 80.;
         if self.ocean {
-            let mut sea = Object::new(&id("water"), "ocean-plane", [0., 0., -920.]);
+            let mut sea = if self.far {
+                Object::new(&id("water"), "offshore-plane", [0., 0., -2980.])
+            } else {
+                Object::new(&id("water"), "ocean-plane", [0., 0., -920.])
+            };
             sea.scale = 100.;
             insert(&mut p.objects, sea)?;
         } else {
@@ -614,9 +648,12 @@ impl Request {
             if x > points[0][0] - 8. && x < points[48][0] + 8. && (z - points[j][2]).abs() < 10. {
                 continue;
             }
+            if tree_slope(|dx, dz| sample(&map, x + dx, z + dz)) {
+                continue;
+            }
             let mut o = Object::new(
                 &id(&format!("fir{i}")),
-                if z < 95. || i % 4 == 0 {
+                if z < 95. || i % 10 == 0 {
                     "forest-fir"
                 } else {
                     &grove
@@ -647,7 +684,19 @@ impl Request {
                     (x - tile.position[0]) / 640. + 0.5,
                     (z - tile.position[2]) / 640. + 0.5,
                 ) * 6.4;
-                if h < 3. || h > self.peaks * 0.35 {
+                let tx = (x - tile.position[0]) + 320.;
+                let tz = (z - tile.position[2]) + 320.;
+                if tile.streams.iter().any(|&[i, w, _]| {
+                    (tx - (i % 33.) * 20.).hypot(tz - (i / 33.).floor() * 20.) < w * 0.5 + 15.
+                }) {
+                    continue;
+                }
+                if h < 3.
+                    || h > self.peaks * 0.35
+                    || tree_slope(|dx, dz| {
+                        world::sample(&tile.heights, 33, (tx + dx) / 640., (tz + dz) / 640.) * 6.4
+                    })
+                {
                     continue;
                 }
                 let mut o = Object::new(&id(&format!("forest{i}")), &grove, [x, h - 0.5, z]);
@@ -657,7 +706,7 @@ impl Request {
             }
         }
         Ok(
-            json!({"site_checks":if self.ocean{self.sites(&map)?.into_iter().map(|(x,d,f)|json!({"x":x,"min_depth_m":d,"buildable_fraction":f})).collect::<Vec<_>>()}else{vec![]},"ports":if self.ocean{2}else{0},"stations":stops,"buildings":counts,"resident_capacity_estimate":population,"trees":trees,"rail_m":length,"max_lift_m":lift}),
+            json!({"rivers":rivers,"site_checks":if self.ocean{self.sites(&map)?.into_iter().map(|(x,d,f)|json!({"x":x,"min_depth_m":d,"buildable_fraction":f})).collect::<Vec<_>>()}else{vec![]},"ports":if self.ocean{2}else{0},"stations":stops,"buildings":counts,"resident_capacity_estimate":population,"trees":trees,"rail_m":length,"max_lift_m":lift}),
         )
     }
 }
@@ -819,6 +868,15 @@ impl Request {
             return Err("Duplicate yard".into());
         }
         builder::define(p,yard.clone(),forge::compile_text("box 0 0 0 120 0.24 8.3 #868583;row 14 box -55 0.13 1.7 5 0.02 0.12 8 0 0 #ebc36d;row 12 box -54 0.13 -2 0.12 0.02 3.6 10 0 0 #b8b7ae".into())?)?;
+        let stack = name("stack");
+        if p.models.contains_key(&stack) {
+            return Err("Duplicate stack model".into());
+        }
+        builder::define(
+            p,
+            stack.clone(),
+            forge::compile_text("box 0 1.295 0 2.438 2.59 6.06 #914b3d".into())?,
+        )?;
         let mut serial = 0;
         let mut add = |model: &str, pos: V, yaw: f32, scale: f32, color: Option<String>| {
             serial += 1;
@@ -844,7 +902,11 @@ impl Request {
                     if i < 10 {
                         for k in 0..if f < 0.6 { 2 } else { 3 } {
                             add(
-                                "cargo-container",
+                                if j == 0 || j == 4 {
+                                    "cargo-container"
+                                } else {
+                                    &stack
+                                },
                                 [
                                     x - 26. + i as f32 * 6.3,
                                     4.2 + k as f32 * 2.59,
@@ -859,7 +921,11 @@ impl Request {
                     if f < self.density && !(7..9).contains(&i) {
                         for k in 0..if f < 0.4 { 2 } else { 1 } {
                             add(
-                                "cargo-container",
+                                if j == 0 || j == 4 {
+                                    "cargo-container"
+                                } else {
+                                    &stack
+                                },
                                 [
                                     x - 52.5 + i as f32 * 7.,
                                     4.12 + k as f32 * 2.59,
@@ -879,11 +945,37 @@ impl Request {
 }
 
 impl Request {
-    fn ranges(&self, p: &mut Project, local: &[f32]) -> Result<()> {
-        let phase = noise(self.seed) * 6.28;
+    fn ranges(&self, p: &mut Project, local: &[f32]) -> Result<Value> {
         // Work on a continuous 20 m grid. Duplicate shared edges only after drainage.
         const W: usize = 161;
         let mut grid = vec![0f32; W * 129];
+        // Estimate directional exposure from the adjacent 240 m of shore.
+        // Move eroded material alongshore toward sheltered coves.
+        let mut shoreline = [0f32; W];
+        let mut rock = [0f32; W];
+        let mut sand = [0f32; W];
+        for i in 0..W {
+            let x = i as f32 * 20. - 1600.;
+            shoreline[i] = -82.
+                + 94. * field2(x / 350., 1.7, self.seed ^ 871)
+                + 21. * field2(x / 82., 1.1, self.seed ^ 905);
+            rock[i] = smooth(0.5 + field2(x / 245., 2.8, self.seed ^ 199));
+        }
+        for _ in 0..5 {
+            let old = shoreline;
+            for i in 1..W - 1 {
+                let near = old[i.saturating_sub(6)] + old[(i + 6).min(W - 1)];
+                let exposure = smooth(0.48 + (near * 0.5 - old[i]) / 95.);
+                let retreat = self.waves * (0.24 + exposure) * (1. - 0.75 * rock[i]) * 5.;
+                shoreline[i] += retreat;
+                sand[i - 1] += retreat * 0.32;
+                sand[i + 1] += retreat * 0.68;
+            }
+            for i in 1..W - 1 {
+                let drift = (sand[i - 1] + sand[i + 1] - 2. * sand[i]) * 0.22;
+                sand[i] += drift;
+            }
+        }
         for (idx, v) in grid.iter_mut().enumerate() {
             let x = (idx % W) as f32 * 20. - 1600.;
             let z = (idx / W) as f32 * 20. - 320.;
@@ -891,13 +983,23 @@ impl Request {
             let border = sample(local, x, z);
             let a = x / self.spacing;
             let b = z / self.spacing;
-            let field = |f: f32| {
-                (a * f + phase + 0.64 * (b * f).sin()).sin() * (b * f * 0.72 + phase).cos()
-            };
             let mass = massif(a, b, self.seed);
-            let coast = -90. + field(6.) * 60.;
-            let ocean = ((z - coast) * 0.5).clamp(-24., 4.);
-            let y = ocean + self.peaks * mass * smooth((z - coast) / 1820.);
+            let col = idx % W;
+            let coast = shoreline[col] - sand[col] * 0.7;
+            let exposure = smooth(0.5 - coast / 115. - 0.82);
+            let cliff = smooth(rock[col] * 1.23 + 0.94 * exposure - 0.48);
+            let inland = z - coast;
+            let beach = (inland * (0.102 / (1. + sand[col] * 0.045))).clamp(-22., 4.);
+            let bluff = (inland * 0.92).clamp(-25., 3.)
+                + smooth(inland / 26.)
+                    * (1. - smooth((inland - 45.) / 180.))
+                    * (38. + 45. * rock[col]);
+            let ocean = beach + (bluff - beach) * cliff;
+            let terrace = smooth((z - coast) / 95.) * (1. - smooth((z - coast) / 680.));
+            let floodplain = terrace
+                * (11. * field2(x / 180., z / 180., self.seed ^ 45)
+                    + 4. * field2(x / 78., z / 78., self.seed ^ 905));
+            let y = ocean + self.peaks * mass * smooth((z - coast) / 1820.) + floodplain;
             let h = border + (y - border) * smooth(gap / 340.);
 
             *v = h;
@@ -905,6 +1007,11 @@ impl Request {
         erode(&mut grid, W, 20., 10, |i| {
             i / W <= 32 && (64..=96).contains(&(i % W))
         });
+        let net = runoff::drain(&mut grid, self.catchment, self.rain, self.erodibility);
+        let light = terrain_light::bake(&grid, W, self.rays);
+        if self.far {
+            self.horizon(p, &grid)?;
+        }
         for row in 0..4 {
             for col in -2..=2 {
                 if row == 0 && col == 0 {
@@ -919,6 +1026,7 @@ impl Request {
                 );
                 tile.scale = 6.4;
                 tile.mountain = true;
+                tile.seaside = row == 0;
                 tile.woodland = Some(1.);
                 tile.biome = biome::Biome::Alpine;
                 let mut lo = f32::INFINITY;
@@ -931,13 +1039,95 @@ impl Request {
                             grid[((z + 320.) / 20.) as usize * W + ((x + 1600.) / 20.) as usize];
                         lo = lo.min(h);
                         hi = hi.max(h);
+                        let q = net.width
+                            [((z + 320.) / 20.) as usize * W + ((x + 1600.) / 20.) as usize];
+                        if q > 0. {
+                            tile.streams.push([
+                                tile.heights.len() as f32,
+                                q,
+                                (h + runoff::depth(q)).max(0.) / 6.4,
+                            ]);
+                        }
                         tile.heights.push(h / 6.4);
+                        if !light.is_empty() {
+                            tile.daylight.push(
+                                light[((z + 320.) / 20.) as usize * W
+                                    + ((x + 1600.) / 20.) as usize],
+                            );
+                        }
                     }
                 }
                 tile.snow_line =
                     Some(((self.peaks * 0.46 - lo) / (hi - lo).max(1.) - 0.12).clamp(0., 1.));
                 insert(&mut p.objects, tile)?;
             }
+        }
+        Ok(
+            json!({"sediment_m3":{"cut":net.sediment[0],"deposited":net.sediment[1],"exported":net.sediment[2]},"mouths":net.mouths,"confluences":net.confluences,"metres":net.metres,"catchment_m2":400*self.catchment}),
+        )
+    }
+}
+
+impl Request {
+    // Five 100 m meshes outside the 20 m regional grid. The first coarse row
+    // samples its neighbour, and the outer belt blends into lower distant ranges.
+    fn horizon(&self, p: &mut Project, g: &[f32]) -> Result<()> {
+        for (j, (cx, cz)) in [
+            (-3200., 640.),
+            (3200., 640.),
+            (-3200., 3840.),
+            (0., 3840.),
+            (3200., 3840.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut tile = Object::new(
+                &format!("{}-far{j}", self.id),
+                "terrain-patch",
+                [cx, 0., cz],
+            );
+            tile.scale = 32.;
+            tile.mountain = true;
+            tile.biome = biome::Biome::Alpine;
+            tile.woodland = Some(1.);
+            tile.seaside = j < 2;
+            let mut hi = 0f32;
+            let mut lo = f32::INFINITY;
+            for row in 0..33 {
+                for col in 0..33 {
+                    let x = cx + (col as f32 - 16.) * 100.;
+                    let z = cz + (row as f32 - 16.) * 100.;
+                    let distance = (x.abs() - 1600.).max(z - 2240.).max(-320. - z).max(0.);
+                    let edge = g[((z + 320.) / 20.).clamp(0., 128.) as usize * 161
+                        + ((x + 1600.) / 20.).clamp(0., 160.) as usize];
+                    let coast = -85. + 180. * field2(x / 700., 0.8, self.seed ^ 293);
+                    let far = ((z - coast) * 0.15).clamp(-28., 4.)
+                        + self.peaks
+                            * 1.16
+                            * massif(x / self.spacing, z / self.spacing, self.seed ^ 121)
+                            * smooth((z - coast) / 1980.);
+                    let h = edge + (far - edge) * smooth(distance / 610.);
+                    hi = hi.max(h);
+                    lo = lo.min(h);
+                    tile.heights.push(h / 32.);
+                }
+            }
+            let original = tile.heights.clone();
+            for i in 1..32 {
+                for k in 1..32 {
+                    let q = i * 33 + k;
+                    tile.heights[q] = 0.5 * original[q]
+                        + 0.125
+                            * (original[q - 33]
+                                + original[q + 33]
+                                + original[q - 1]
+                                + original[q + 1]);
+                }
+            }
+            tile.snow_line =
+                Some(((self.peaks * 0.46 - lo) / (hi - lo).max(1.) - 0.12).clamp(0., 1.));
+            insert(&mut p.objects, tile)?;
         }
         Ok(())
     }

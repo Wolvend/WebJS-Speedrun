@@ -5,7 +5,7 @@ const view=$('view');
 const scene=new THREE.Scene();
 scene.background=new THREE.Color('#97b2c4');
 scene.fog=new THREE.FogExp2('#97b2c4',0.016);
-const camera=new THREE.PerspectiveCamera(49,1,.1,5500);
+const camera=new THREE.PerspectiveCamera(49,1,.1,14500);
 const target=new THREE.Vector3(0,3,12);
 camera.position.set(-4.3,12.8,-19.5);
 const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
@@ -143,11 +143,16 @@ const optics={
 };
 standard.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,optics);
-  const vary='varying vec3 boxPos,boxSize; varying vec3 worldPoint; varying float surface; varying float steepness;\n';
-  shader.vertexShader=vary+'attribute float finish;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  const vary='varying vec3 boxPos,boxSize; varying vec3 worldPoint; varying float surface; varying float steepness; varying float skylight;\n';
+  shader.vertexShader=vary+'attribute float finish; attribute float bakedSky;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
     worldPoint=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
-    surface=finish;
+    surface=finish;skylight=1.;
+    #ifdef USE_MAP
+      skylight=bakedSky;
+      if(finish==-312. && uv.x< -1.)surface=-9.;
+      else if(finish==-312. && uv.y< -1.)surface=-311.6;
+    #endif
     steepness=1.-abs(normalize(normal/vec3(100.,1.,100.)).y);
     boxPos=position;
     boxSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
@@ -172,6 +177,7 @@ standard.onBeforeCompile=shader=>{
       return mix(fieldNoise(base),fieldNoise(base+vec2(37.,19.)),smoothstep(0.,1.,fract(q.z)));
     }
     uniform vec4 climate;
+    uniform float seaside;
     uniform float waterY;
     uniform bool detail,mirrorPass,useMirror;
   `+shader.fragmentShader.replace('#include <map_fragment>','').replace('#include <color_fragment>',`
@@ -227,12 +233,22 @@ standard.onBeforeCompile=shader=>{
             soil*=vec3(.67,.83,.76);rock*=vec3(.76,.86,1.);
           }
           soil=mix(soil,rock,face);
+          if(seaside>.5){
+            float height=worldPoint.y+.36*broad+.12*seam;
+            float sand=(1.-smoothstep(2.5,4.,height))*(1.-smoothstep(.035,.17,steepness));
+            vec3 beach=mix(vec3(.185,.137,.086),vec3(.65,.51,.305),smoothstep(.08,1.45,height));
+            soil=mix(soil,beach*(1.+.14*grit),sand);
+            soil=mix(soil,vec3(.52,.67,.65),.5*(1.-smoothstep(.0,.29,abs(height))));
+          }
+          float bank=smoothstep(.26,.395,surface+312.+.05*seam);
+          soil=mix(soil,mix(vec3(.14,.12,.09),vec3(.37,.32,.22),.5+broad),bank);
           if(climate.x==3.||climate.x==4.){
             float line=climate.w+(climate.x==3.?.12:0.);
             float snow=smoothstep(line-.09,line+.04,level+.14*broad+.065*seam-.32*steepness);
             soil=mix(soil,vec3(.74,.81,.89)*(1.+.11*grit),snow*(1.-smoothstep(.34,.76,steepness)));
           }
         }
+        soil*=.42+.58*skylight;
         vec3 block=mix(vec3(.21,.197,.164),soil,cover.b);
         vec3 street=mix(vec3(.33,.314,.277),vec3(.075,.079,.077),smoothstep(.39,1.,cover.r));
         vec3 groundTone=mix(mix(block,street,smoothstep(.0,.36,cover.r)),vec3(.34,.244,.136),cover.g*(1.-cover.r));
@@ -327,6 +343,11 @@ standard.onBeforeCompile=shader=>{
       outgoingLight=dusk;
     }
     if(surface>1.) outgoingLight+=vec3(1.55,.64,.19)*(surface-1.);
+    if(abs(surface+9.)<.25){
+      float foam=smoothstep(.03,.26,steepness);
+      float ripples=fieldNoise(worldPoint.xz*.8);
+      outgoingLight=mix(vec3(.014,.101,.136),vec3(.29,.48,.51),.13+foam*.68+ .12*ripples);
+    }
     if(abs(surface+1.)<.25 && useMirror && abs(worldPoint.y-waterY)<.015){
       vec4 clip=mirrorVP*vec4(worldPoint,1.);
       vec2 uv=clip.xy/clip.w*.5+.5;
@@ -433,8 +454,9 @@ function adaptDetail(){
     }else mesh.count=hi;
   }
 }
+let regionalView=false;
 function render(){
-  scene.fog.density=Math.min(.016,.43/Math.max(1,camera.position.distanceTo(target)));
+  scene.fog.density=Math.min(regionalView ? .00029 : .016,.43/Math.max(1,camera.position.distanceTo(target)));
   adaptDetail();
   camera.lookAt(target);
   if(!scene.overrideMaterial)reflectCanal();
@@ -466,6 +488,73 @@ function applyBatch(key,batch){
   }
   root.add(mesh);meshes.set(key,mesh);
 }
+// Split the same terrain triangles used by the drainage solver at their banks.
+// Vertices on the water surface use a reserved UV range, keeping one terrain draw.
+function channelMesh(g,land){
+  const streams=land?.streams;
+  if(!streams?.length)return;
+  const pos=Array.from(g.attributes.position.array),uv=Array.from(g.attributes.uv.array);
+  const indices=[],wet=new Map(),edges=new Map(),span=100*land.scale,links=new Map();
+  function vertex(x,y,z,water){
+    const id=pos.length/3;
+    pos.push(x,y,z);uv.push(water?-2:x+.5,.5-z);return id;
+  }
+  for(const [i,width,height] of streams){
+    const y=height===0?-.08/land.scale:height;
+    wet.set(i,{width,y,id:vertex(pos[3*i],y,pos[3*i+2],true)});
+  }
+  function bank(a,b){
+    const key=a*land.heights.length+b;
+    if(edges.has(key))return edges.get(key);
+    const {width,y}=wet.get(a);
+    const dx=pos[3*b]-pos[3*a],dz=pos[3*b+2]-pos[3*a+2];
+    const t=Math.min(.48,width/(2*span*Math.hypot(dx,dz)));
+    const x=pos[3*a]+dx*t,z=pos[3*a+2]+dz*t;
+    const edge=[vertex(x,y,z,false),vertex(x,y,z,true)];
+    uv[2*edge[0]+1]=-2;
+    edges.set(key,edge);return edge;
+  }
+  const original=g.index.array;
+  for(let k=0;k<original.length;k+=3){
+    const tri=[original[k],original[k+1],original[k+2]];
+    if(!tri.some(i=>wet.has(i))){indices.push(...tri);continue;}
+    const dry=[],bed=[],water=[],banks=[];
+    for(let j=0;j<3;j++){
+      let a=tri[j],b=tri[(j+1)%3];
+      const w=wet.get(a);
+      if(w){bed.push(a);water.push(w.id);}else dry.push(a);
+      if(!!w===wet.has(b))continue;
+      const [edge,surface]=w?bank(a,b):bank(b,a);
+      dry.push(edge);bed.push(edge);water.push(surface);banks.push(edge);
+    }
+    if(banks.length===2){
+      for(const a of banks){
+        if(!links.has(a))links.set(a,[]);
+        links.get(a).push(banks[0]===a?banks[1]:banks[0]);
+      }
+    }
+    for(const poly of [dry,bed,water])for(let j=2;j<poly.length;j++)indices.push(poly[0],poly[j-1],poly[j]);
+  }
+  // Relax both copies of a bank together. Tile edge endpoints remain fixed.
+  const initial=pos.slice();
+  for(let pass=0;pass<7;pass++){
+    const prev=pos.slice();
+    for(const [a,adj] of links){
+      if(adj.length!==2)continue;
+      const [b,c]=adj;
+      const i=3*a;
+      if(Math.max(Math.abs(initial[i]),Math.abs(initial[i+2]))>.49999)continue;
+      for(const d of [0,2]){
+        const mean=(prev[3*b+d]+prev[3*c+d])*.5;
+        pos[i+3+d]=pos[i+d]=.36*prev[i+d]+.61*mean+.03*initial[i+d];
+      }
+    }
+  }
+  g.setIndex(indices);
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.deleteAttribute('normal');
+}
 function buildMesh(batch,material,source=objects){
 
   let geometry=geometries[batch.shape];
@@ -475,6 +564,11 @@ function buildMesh(batch,material,source=objects){
     geometry.rotateX(-Math.PI/2);
     const positions=geometry.attributes.position;
     batch.heights.forEach((y,i)=>positions.setY(i,y));
+    channelMesh(geometry,source[batch.instances[0].id]);
+    const bake=source[batch.instances[0].id]?.daylight;
+    const sky=new Uint8Array(geometry.attributes.position.count).fill(255);
+    if(bake)sky.set(bake);
+    geometry.setAttribute('bakedSky',new THREE.BufferAttribute(sky,1,true));
     geometry.computeVertexNormals();
     // Shared normal for the two reflected gradients on either side of a seam.
     const normals=geometry.attributes.normal;
@@ -516,7 +610,7 @@ function buildMesh(batch,material,source=objects){
       if(batch.heights && source[o.id]?.mountain)finish[i]=-312;
       else if(batch.heights && (source[o.id]?.roads||source[o.id]?.woodland))finish[i]=-310;
       else if(batch.heights && source[o.id]?.streets)finish[i]=source[o.id].routes?.length?-210:(source[o.id].village?-100:-10)-source[o.id].streets;
-      else if((type==='water-plane'||type==='ocean-plane') && !o.r[0] && !o.r[2]){
+      else if((type==='water-plane'||type==='ocean-plane'||type==='offshore-plane') && !o.r[0] && !o.r[2]){
         finish[i]=-1;waterY=o.p[1]+o.s[1]/2;
       }else if((type==='apartment-stack'||type==='twin-tower') && o.color==='#5e8a9a'){
         const n=Math.sin(o.p[0]*12.99+o.p[1]*78.23+o.p[2]*41.7)*43758.54;
@@ -549,7 +643,7 @@ function refreshVillage(mesh,land,source=objects){
     const lo=Math.min(...land.heights),hi=Math.max(...land.heights);
     const climate=new THREE.Vector4(['auto','temperate','desert','alpine','snow','volcanic'].indexOf(land.biome||'auto'),
       land.position[1]+lo*land.scale,1/Math.max(.01,(hi-lo)*land.scale),land.snow_line??.54);
-    mesh.material.onBeforeCompile=shader=>{standard.onBeforeCompile(shader);shader.uniforms.climate={value:climate};};
+    mesh.material.onBeforeCompile=shader=>{standard.onBeforeCompile(shader);shader.uniforms.climate={value:climate};shader.uniforms.seaside={value:land.seaside?1:0};};
     mesh.material.map=new THREE.CanvasTexture(surface);
   }
   const map=mesh.material.map,ctx=map.image.getContext('2d',{willReadFrequently:true});
@@ -716,6 +810,7 @@ function clearContext(group){
 function extendWorld(group,items,source){
   clearContext(group);
   const all=Array.from(items),grounds=all.filter(m=>m.userData.terrain);
+  if(group.parent===scene)regionalView=grounds.some(m=>source[m.userData.ids[0]]?.scale>=32);
   if(grounds.length!==1)return;
   const ground=grounds[0],land=source[ground.userData.ids[0]];
   if(!land||!(land.roads||land.woodland||land.village)||land.yaw||!land.id.endsWith('-ground'))return;
@@ -1124,8 +1219,8 @@ async function command(text){
   if(verb==='frame')return frame();
   if(verb==='models'||verb==='architecture')return openBook();
   if(verb==='basin'||verb==='coast'){
-    const [id='lake',seed='42',density='0.8']=args;
-    await change([{op:'basin',id,ocean:verb==='coast',seed:Number(seed),density:Number(density)}]);
+    const [id='lake',seed='42',density='0.8',rays='6',far='far']=args;
+    await change([{op:'basin',id,ocean:verb==='coast',seed:Number(seed),density:Number(density),rays:Number(rays),far:far!=='near'}]);
     select(id+'-tram');await openMotion();return;
   }
   if(verb==='transit'){
