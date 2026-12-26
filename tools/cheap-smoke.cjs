@@ -50,7 +50,7 @@ async function run() {
     assert.equal(shortlist.matches[0].id,'condenser');
     assert(shortlist.matches.length<=5);
     const full=await (await fetch(source.url+'/api/catalog')).json();
-    assert.equal(full.catalog.length,156);
+    assert.equal(full.catalog.length,164);
     const seed=[
       {id:'bracket',prefab:'condenser',position:[12,2,-5],yaw:0},
       {id:'glass',prefab:'window-bay',position:[13,2,-5],yaw:0}

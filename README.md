@@ -227,3 +227,17 @@ Compact results are [key, minimum parts, full parts]. Use offset to page when mo
     maker_edit {"base_revision":0,"ops":[{"op":"import_model","id":"shop","key":"stock:arch-corner-store-1","detail":2,"scale":1.1,"paint":{"wall":"#96725a"}},{"op":"add","object":{"id":"shop-01","prefab":"shop","position":[0,0,0]}}]}
 
 A stock import generates only the requested family. Detail caps the parts kept in that definition. Omit it to keep all levels for later instance changes. Paint groups can include higher-detail parts that only appear at those levels. Scale is uniform, from 0.05 to 20. Imported nodes have stable group and ordinal IDs. Reuse one definition with pattern and edit individual nodes with edit_part. Once placed, a project needs no external library.
+
+### Modular buildings and interiors
+
+Click Blocks (5). With nothing selected, pick a preset or type floors from bottom to top. Each character is a 4 × 4 m bay. The standard floor height is 3.2 m. Click the ground to position the first bay. Preview and apply as one undo step.
+
+    {"op":"build","id":"arcade","plan":"SES/WBW/GWG/RTR","position":[0,0,0],"yaw":180,"seed":7}
+    {"op":"build","target":"arcade-0-2","piece":"bay-store","id":"wing","face":"right","count":3}
+    {"op":"furnish","id":"arcade-1-1","room":"living","seed":12}
+
+Use the operations above in maker_edit or ask maker_inspect for help=build. Plan characters are E entry, S store, W window, B balcony, G glass, L louver, T terrace and R roof. Only the last floor accepts T and R. Floor and column indices start at zero. Plans are rectangular and one bay deep. A repeated row uses suffixes -0, -1 and so on. One piece uses the exact ID.
+
+Select an object and press 5 to extend along any local face. The new piece inherits scale, sides align at the base, and the turn field counts quarter turns relative to the anchor. Omit piece to copy the selection. Snapping uses rotated local bounds. The editor rejects occupied bay origins, but does not perform arbitrary mesh collision tests. Connections place independent objects. Select them together to move a group.
+
+Auto picks a room from the bay type. Choose living, bedroom, office, lobby, utility, shop or exterior to override it. The seed and object ID determine the layout variant. Room furnishings are shared prefab parts and side openings align between bays. They are visual sets with open window frames, no automatic stairs, pathfinding or functional doors. Refit selected room changes a single bay. View inside moves the editor camera into it.

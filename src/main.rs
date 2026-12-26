@@ -9,6 +9,8 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 mod library;
 mod assets;
 mod stock;
+mod blocks;
+mod interiors;
 mod mcp;
 mod vision;
 mod district;
@@ -82,6 +84,7 @@ fn catalog() -> &'static [Prefab] {
         models.extend(crag::models());
         models.extend(harbor::models());
         models.push(shore::apron());
+        models.extend(blocks::models());
         models.push(world::terrain());
         models
     })
@@ -197,6 +200,8 @@ enum Op {
     DefineModel{id:String,definition:builder::Definition},
     EditPart{model:String,part:String,instance:Option<String>,#[serde(default)] patch:builder::Patch,#[serde(default)] reset:bool},
     ModelLevel{id:String,level:u8},
+    Build(blocks::Build),
+    Furnish{id:String,room:interiors::Room,#[serde(default)]seed:u32},
     Generate(world::Recipe),
     Transform {
         #[serde(default)] ids: Vec<String>,
@@ -219,7 +224,7 @@ enum Op {
         #[serde(default)] spacing: [f32; 2] },
     Clear,
 }
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all="snake_case")]
 enum Face { Left, Right, Top, Bottom, Front, Back }
 impl Face {
@@ -358,6 +363,11 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
                 insert(objects,o)?;
             }}
         }
+        Op::Furnish{id,room,seed}=>{
+            let o=find_mut(objects,&id)?;
+            if !blocks::habitable(&o.prefab){return Err("Choose an enclosed modular bay".into())}
+            interiors::assign(o,room,seed)?;
+        }
         Op::Snap{id,target,face,gap}=>{
             if id==target || !range(gap,0.,100.) {return Err("Snap requires a different target and a nonnegative gap".into());}
             let target=objects.get(&target).ok_or("Snap target not found")?;
@@ -373,7 +383,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         }
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -495,8 +505,9 @@ impl State {
         if e.ops.is_empty()||e.ops.len()>256{return Err("Use 1 to 256 ops per batch".into());}
         let mut next=self.project.clone();
         for op in e.ops {
-            if matches!(&op,Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
+            if matches!(&op,Op::Build(_)|Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
+                Op::Build(b)=>blocks::build(&mut next,b)?,
                 Op::ImportModel{id,key,detail,scale,paint}=>{
                     if next.models.contains_key(&id){return Err("Choose a new family ID".into())}
                     let db=self.assets()?;
@@ -825,7 +836,7 @@ mod tests{
     use super::*;
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
-        assert_eq!(catalog().len(),156);
+        assert_eq!(catalog().len(),164);
         for (id,kit) in library::kits(){
             assert!(!kit.members.is_empty());
             let mut project=Project::empty();

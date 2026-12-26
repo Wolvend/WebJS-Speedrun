@@ -113,9 +113,26 @@
       <button data-tool="move">Move <kbd>2</kbd></button>
       <button data-tool="array">Array <kbd>3</kbd></button>
       <button data-tool="snap">Snap <kbd>4</kbd></button>
+      <button data-tool="blocks">Blocks <kbd>5</kbd></button>
     </nav>
     <form id="draft" hidden>
       <strong id="source"></strong>
+      <div id="block-fields" hidden>
+        <label>Build mode<select id="block-mode"><option value="join">Extend selection</option><option value="row">New row</option><option value="plan">Building plan</option><option value="refit">Refit selected room</option></select></label>
+        <div id="block-plan-fields">
+          <label>Starting layout<select id="block-preset"><option>Shop apartments</option><option>Glass tower</option><option>Terraced shops</option></select></label>
+          <label>Floors · bottom first<input id="block-plan" maxlength="1056" value="SES/WBW/BWB/RTR" spellcheck="false"></label>
+          <small>E entry · S store · W window · B balcony · G glass · L louver · T terrace · R roof<br>Use / between floors.</small>
+        </div>
+        <div id="block-parts">
+          <label>Piece<select id="block-piece"></select></label>
+          <div id="block-faces" aria-label="Build direction"></div>
+          <div class="block-pair"><label>Pieces<input id="block-count" type="number" min="1" max="256" value="1" required></label><label>Gap · m<input id="block-gap" type="number" min="0" max="100" step="any" value="0" required></label></div>
+        </div>
+        <div class="block-pair"><label>Interior<select id="block-room"><option value="auto">Automatic</option><option value="living">Living</option><option value="bedroom">Bedroom</option><option value="office">Office</option><option value="shop">Shop</option><option value="lobby">Lobby</option><option value="utility">Utility</option><option value="exterior">Exterior only</option></select></label><label>Seed<input type="number" id="block-seed" value="1" min="0" max="4294967295" required></label></div>
+        <label id="block-rotation">Rotation<select id="block-turn"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
+        <small id="block-origin">Click the ground to set the starting point.</small>
+      </div>
       <div id="array-fields">
         <label>Columns<input id="cols" type="number" min="1" max="32" value="4"></label>
         <label>Rows<input id="rows" type="number" min="1" max="32" value="1"></label>
@@ -155,7 +172,7 @@
       <div id="empty-selection" class="empty">Shift-click objects to group them. Choose Move to show handles.</div>
       <div id="group-controls" hidden><button id="group-move">Transform</button> <button id="group-save">Save assembly</button> <button id="group-copy">Duplicate</button></div>
       <form id="properties" hidden>
-        <strong id="object-id"></strong><small id="object-type"></small><button id="mb-edit" type="button" hidden>Edit parts</button>
+        <strong id="object-id"></strong><small id="object-type"></small><button type="button" id="room-view" hidden>View inside</button><button id="mb-edit" type="button" hidden>Edit parts</button>
         <div class="section-label">Position · m</div>
         <div class="fields"><label>X<input id="px" type="number" step="any"></label><label>Y<input id="py" type="number" step="any"></label><label>Z<input id="pz" type="number" step="any"></label></div>
         <div class="fields two"><label>Yaw · °<input id="yaw" type="number" step="any"></label><label>Scale<input id="scale" type="number" min="0.02" max="100" step="any"></label></div>

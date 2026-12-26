@@ -38,6 +38,14 @@ async function run(){
       ['maker_edit',{base_revision:0,ops:[{op:'read_file',path:'elsewhere'}]}]
     ])assert.equal((await rpc(name,args)).isError,true);
     assert.equal(data(await rpc('maker_inspect',{})).revision,0);
+    const plan={op:'build',id:'shop',plan:'SES/WBW/RTR',yaw:37,seed:1};
+    const blocks=await rpc('maker_edit',{base_revision:0,dry_run:true,view:'iso',ops:[plan,
+      {op:'build',target:'shop-0-2',face:'right',piece:'bay-entry',count:2,id:'wing'},
+      {op:'furnish',id:'shop-1-1',room:'office',seed:7}]});
+    assert.equal(data(blocks).changed_count,11);
+    assert.equal(blocks.content[1].type,'image');
+    assert.equal((await rpc('maker_edit',{base_revision:0,ops:[plan,{op:'build',target:'shop-0-0',face:'top',id:'occupied'}]})).isError,true);
+    assert.equal(data(await rpc('maker_inspect',{})).revision,0);
     for(const layout of ['village','forest','fringe','wildcard','mountain','city','megacity','scatter']){
       const reply=await rpc('maker_edit',{base_revision:0,dry_run:true,view:'iso',ops:[{op:'generate',layout,id:'region',origin:[0,0,0],seed:93,cells:5,relief:7}]});
       assert.equal(reply.isError,false,JSON.stringify(reply.content[0]).slice(0,250));

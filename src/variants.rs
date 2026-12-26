@@ -37,6 +37,7 @@ pub fn selected(base: &'static Prefab, index: u8, id: &str) -> Result<&'static P
         &bank[base.id.as_str()]
     };
     Ok(slots[index as usize].get_or_init(|| {
+        if blocks::habitable(&base.id){return interiors::fit(base,index)}
         let mut m = if base.id == "apartment-stack" {
             facade::build(base, layout)
         } else {

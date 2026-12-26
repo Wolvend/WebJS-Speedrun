@@ -736,7 +736,7 @@ function select(id,toggle=false){
     previewDraft();
     return;
   }
-  if(['array','snap','stamp'].includes(tool))resetTools();
+  if(['array','snap','stamp','blocks'].includes(tool))resetTools();
   if(!toggle)selection.clear();
   if(id&&Object.hasOwn(objects,id)){
     if(toggle&&selection.has(id))selection.delete(id);
@@ -853,6 +853,8 @@ function properties(){
   $('group-controls').hidden=selection.size<2;
   $('properties').hidden=!o||selection.size>1;$('empty-selection').hidden=Boolean(o);
   if(!o)return;
+  $('room-view').hidden=!/^bay-(entry|window|balcony|store|glass|louver)$/.test(o.prefab)||o.variant==null;
+  $('room-view').textContent='View inside';
   $('mb-edit').hidden=catalog.some(x=>x.id===o.prefab);
   $('object-id').textContent=o.id;
   $('object-type').textContent=catalog.find(x=>x.id===o.prefab)?.name??o.prefab;
@@ -1064,6 +1066,9 @@ canvas.addEventListener('pointerup',e=>{
   }
   if(!click)return;
   const at=ground(e);
+  if(tool==='blocks'&&['row','plan'].includes($('block-mode').value)&&at){
+    blockOrigin=at.toArray();previewDraft();return;
+  }
   if(tool==='stamp'&&at){
     $('sx').value=at.x;
     $('sy').value=at.y;
@@ -1147,6 +1152,15 @@ $('object-search').addEventListener('input',renderObjectList);
 $('undo').onclick=()=>run(()=>perform('undo'));
 $('redo').onclick=()=>run(()=>perform('redo'));
 $('frame').onclick=frame;
+$('room-view').onclick=()=>{
+  const o=objects[selected];if(!o)return;
+  stopMotion();resetTools();
+  if($('room-view').textContent==='View outside'){preset('overlook');frame();$('room-view').textContent='View inside';return}
+  const local=(x,y,z)=>new THREE.Vector3(x,y,z).multiplyScalar(o.scale).applyAxisAngle(yawAxis,o.yaw*degrees).add(new THREE.Vector3(...o.position));
+  camera.position.copy(local(-0.38,1.61,o.prefab==='bay-balcony'?0.86:1.63));
+  target.copy(local(0,1.29,-1.42));
+  $('room-view').textContent='View outside';invalidate();
+};
 $('grid').onclick=()=>{snap=!snap;grid.visible=snap;$('grid').setAttribute('aria-pressed',String(snap));invalidate();};
 $('add-origin').onclick=()=>run(()=>placeHere([0,0,0]));
 $('export-project').onclick=()=>run(async()=>downloadJson(await api('/api/project'),'speedrun-project.json'));
@@ -1173,7 +1187,7 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();
     run(()=>k==='d'?duplicate():perform(k==='y'||e.shiftKey?'redo':'undo'));return;
   }
-  if(['1','2','3','4'].includes(k)&&!ctrl)setTool(['orbit','move','array','snap'][Number(k)-1]);
+  if(['1','2','3','4','5'].includes(k)&&!ctrl)setTool(['orbit','move','array','snap','blocks'][Number(k)-1]);
   if(k==='f'){frame();return;}
   if(k==='delete'&&selected){e.preventDefault();run(remove);return;}
   if(!selected||e.repeat)return;
@@ -1358,6 +1372,38 @@ function resetTools(){
   $('draft').hidden=true;
   for(const button of document.querySelectorAll('[data-tool]'))button.setAttribute('aria-pressed',String(button.dataset.tool===tool));
 }
+let blockOrigin=[0,0,0], blockFace='right';
+const blockPlans=['SES/WBW/BWB/RTR','GEG/GGG/GLG/GGG/GGG/RRR','SSESS/WBWBW/TRRRT'];
+for(const face of ['left','top','right','front','bottom','back']){
+  const b=document.createElement('button');b.type='button';b.textContent=face;
+  b.onclick=()=>{blockFace=face;previewDraft()};
+  $('block-faces').append(b);
+}
+$('block-preset').addEventListener('input',()=>{$('block-plan').value=blockPlans[$('block-preset').selectedIndex]});
+function blockOp(){
+  const mode=$('block-mode').value,plan=mode==='plan',join=mode==='join';
+  const refit=mode==='refit';
+  $('block-rotation').hidden=refit;
+  $('block-plan-fields').hidden=!plan;$('block-parts').hidden=plan||refit;
+  $('block-origin').hidden=join||refit;
+  $('source').textContent=join||refit?'From '+selected:'Start at '+blockOrigin.map(n=>+n.toFixed(2)).join(', ');
+  for(const b of $('block-faces').children)b.setAttribute('aria-pressed',String(b.textContent===blockFace));
+  const piece=$('block-piece');
+  piece.options[0].disabled=!join;
+  if(!join&&!piece.value)piece.value='bay-entry';
+  for(const input of $('block-fields').querySelectorAll('input,select'))input.disabled=!!input.closest('[hidden]');
+  const room=$('block-room').value,seed=$('block-seed').valueAsNumber;
+  if(refit)return {op:'furnish',id:selected,room,seed};
+  const op={op:'build',id:unique('block'),room,seed},turn=+$('block-turn').value;
+  if(join){op.target=selected;op.turn=turn}
+  else{op.position=blockOrigin;op.yaw=turn*90}
+  if(plan)op.plan=$('block-plan').value.trim().toUpperCase();
+  else{
+    if(piece.value)op.piece=piece.value;
+    op.face=blockFace;op.count=$('block-count').valueAsNumber;op.gap=$('block-gap').valueAsNumber;
+  }
+  return op;
+}
 function setTool(next){
   cancelPlacement();
   resetTools();
@@ -1379,7 +1425,19 @@ function setTool(next){
   $('draft').hidden=false;
   $('source').textContent=tool==='stamp'?recipeId:selection.size>1?selection.size+' objects':selected;
   $('stamp-fields').hidden=tool!=='stamp';
-  $('array-fields').hidden=tool==='snap';
+  $('block-fields').hidden=tool!=='blocks';
+  $('array-fields').hidden=!['stamp','array'].includes(tool);
+  if(tool==='blocks'){
+    const single=selection.size===1;
+    $('block-mode').options[0].disabled=!single;
+    $('block-mode').options[3].disabled=!single||!/^bay-(entry|window|balcony|store|glass|louver)$/.test(objects[selected]?.prefab);
+    $('block-mode').value=single?'join':'plan';
+    blockOrigin=[Math.round(target.x),0,Math.round(target.z)];
+    const bays=catalog.filter(m=>m.category==='Modular');
+    options($('block-piece'),[['','Copy selected'],...bays.map(m=>[m.id,m.name]),...catalog.filter(m=>m.category!=='Modular'&&m.id!=='terrain-patch').map(m=>[m.id,m.name])]);
+    $('block-piece').value=single?'':'bay-entry';
+    $('block-count').value=1;$('block-gap').value=0;$('block-turn').value=single?0:2;
+  }
   $('snap-fields').hidden=tool!=='snap';
   for(const input of $('draft').querySelectorAll('input,select'))input.disabled=!!input.closest('[hidden]');
   const size=groupBounds()?.getSize(new THREE.Vector3())??new THREE.Vector3(3,1,3);
@@ -1400,9 +1458,12 @@ function previewDraft(){
   const version=draftVersion;
   const status=$('draft-status');
   const source=objects[selected];
-  if(!source&&tool!=='stamp')return;
+  if(!source&&!['stamp','blocks'].includes(tool))return;
   const ops=[];
-  if(tool==='stamp'){
+  if(tool==='blocks'){
+    ops.push(blockOp());
+    if(!$('draft').checkValidity()){status.textContent='Check count and gap.';return;}
+  }else if(tool==='stamp'){
     if(!$('draft').checkValidity()){status.textContent='Check the placement settings.';return;}
     const numbers=keys=>keys.map(key=>$(key).valueAsNumber);
     ops.push({op:'stamp',assembly:recipeId,id:unique(recipeId.replace(/^kit:/,'')),position:numbers(['sx','sy','sz']),
@@ -1447,7 +1508,17 @@ $('draft').onsubmit=e=>{
   if(!draftEdit)return;
   const edit=draftEdit;
   clearDraft();
-  run(()=>perform('edit',edit.ops,edit.base_revision));
+  run(async()=>{
+    await perform('edit',edit.ops,edit.base_revision);
+    const op=edit.ops[0];
+    if(op.op==='build'){
+      const rows=op.plan?.split('/');
+      const last=rows?op.id+'-'+(rows.length-1)+'-'+(rows.at(-1).length-1):op.count>1?op.id+'-'+(op.count-1):op.id;
+      select(last);
+      if(rows){for(const id of Object.keys(objects))if(id.startsWith(op.id+'-'))selection.add(id);frame();select(last)}
+      msg('Built '+last+' · 5 to extend this piece');
+    }
+  });
 };
 
 function closeMenus(){
@@ -1476,6 +1547,7 @@ const actions={
   ],
   Build:[
     ['Model builder',()=>openBuilder()],
+    ['Modular blocks',()=>setTool('blocks')],
     ['World generator',openGenerator],
     ['Place model',()=>openSearch('Models')],
     ['Save selection as assembly',()=>$('group-save').click(),()=>!selected],
