@@ -89,6 +89,11 @@ geometries.cushion=new THREE.BoxGeometry(1,1,1,5,5,5);
 // Shared normalized surrounds. Both sides of the opening remain visible in 3D.
 {
   const solid=shape=>new THREE.ExtrudeGeometry(shape,{depth:1,bevelEnabled:false,curveSegments:24}).translate(0,0,-.5);
+  for(const x of [-1,1])for(const z of [-1,1]){
+    const t=new THREE.Shape();
+    t.moveTo(-x/2,z/2);t.lineTo(-x/2,-z/2);t.lineTo(x/2,-z/2);t.closePath();
+    geometries['miter'+(x>0?'r':'l')+(z>0?'p':'n')]=solid(t).rotateX(-Math.PI/2);
+  }
   const square=new THREE.Shape();
   square.moveTo(-.5,-.5);square.lineTo(.5,-.5);square.lineTo(.5,.5);square.lineTo(-.5,.5);square.closePath();
   const circle=new THREE.Path();circle.absarc(0,0,.44,0,Math.PI*2,true);square.holes.push(circle);
@@ -1115,7 +1120,7 @@ async function command(text){
     const num=k=>{const t=options.find(v=>v.startsWith(k+'='));if(!t)return;const n=t.slice(k.length+1);if(!n||!Number.isFinite(+n))throw Error('Expected a number for '+k);return +n};
     const rate=options.find(v=>v.startsWith('balconies='));
     if(rate&&(!rate.slice(10)||!Number.isFinite(Number(rate.slice(10)))))throw Error('Use balconies=0 through balconies=1');
-    await change([{op:'scheme',kind,id,sides:num('sides'),hall_density:num('hall'),window:options.find(v=>v.startsWith('window='))?.slice(7),spiral:options.includes('spiral'),finish:options.find(v=>['brick','graphite','limestone'].includes(v)),balconies:rate?Number(rate.slice(10)):undefined,floors:Number(floors),bays:Number(bays),seed:42,position:[target.x,0,target.z]}]);
+    await change([{op:'scheme',kind,id,bend:num('bend'),corner:num('corner'),sides:num('sides'),hall_density:num('hall'),window:options.find(v=>v.startsWith('window='))?.slice(7),spiral:options.includes('spiral'),finish:options.find(v=>['brick','graphite','limestone'].includes(v)),balconies:rate?Number(rate.slice(10)):undefined,floors:Number(floors),bays:Number(bays),seed:42,position:[target.x,0,target.z]}]);
     select(id+'-car');return;
   }
   if(verb==='lift')return change([{op:'lift',id:args[0],floor:Number(args[1])}]);

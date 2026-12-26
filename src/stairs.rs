@@ -86,6 +86,28 @@ pub fn models() -> Vec<Prefab> {
                     });
                 }
             }
+            // Preserve the enclosure bounds for circulation probes.
+            for part in &mut parts {
+                if part.p[0] == 1.94 || part.p[2] == -1.94 {
+                    part.shape = "pane".into();
+                    part.color = "#749baa".into();
+                }
+            }
+            for (p, s) in [
+                ([1.94, 0.12, 0.], [0.16, 0.24, 4.]),
+                ([0., 0.12, -1.94], [3.88, 0.24, 0.16]),
+                ([1.94, 1.6, -1.94], [0.15, 3.2, 0.15]),
+                ([1.94, 1.6, 0.], [0.08, 3.2, 0.16]),
+                ([0., 1.6, -1.94], [0.12, 3.2, 0.16]),
+            ] {
+                parts.push(Part {
+                    shape: "box".into(),
+                    p,
+                    s,
+                    r: [0.; 3],
+                    color: steel.into(),
+                });
+            }
             Prefab {
                 id: format!("core-{name}"),
                 name: format!("Stair core {name}"),

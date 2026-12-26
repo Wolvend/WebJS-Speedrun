@@ -71,6 +71,11 @@ async function run(){
     assert.equal(dual.suites[4].bedroom,0);
     assert.equal(data(await rpc('maker_inspect',{scheme})).sides,2);
     assert.deepEqual(apartmentSchedule.floors_bottom_up[1],['lounge','private','lounge','private','utility']);
+    for(const opts of [{bend:12},{bend:-30,corner:2}]){
+      const bent=await dry({op:'scheme',...apartment,sides:2,...opts});
+      assert.equal(bent.isError,false,JSON.stringify(bent).slice(0,200));
+    }
+    assert.equal((await dry({op:'scheme',...apartment,bend:40})).isError,true);
     const suiteBuild=await rpc('maker_edit',{base_revision:0,dry_run:true,ops:[{op:'scheme',...apartment}]});
     assert.equal(suiteBuild.isError,false,JSON.stringify(suiteBuild).slice(0,180));
     const strip={id:'balcony',piece:'balcony',finish:'brick',count:12,width:5};

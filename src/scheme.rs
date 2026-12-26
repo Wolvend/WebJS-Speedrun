@@ -1,5 +1,7 @@
 //! Compact mixed-use sections. One bay schedule drives preview and construction.
 use super::*;
+#[path = "bend.rs"]
+mod bend;
 #[path = "elevation.rs"]
 pub mod elevation;
 #[path = "hall.rs"]
@@ -20,6 +22,9 @@ pub struct Scheme {
     #[serde(default)]
     spiral: bool,
     suites: Option<bool>,
+    #[serde(default)]
+    bend: f32,
+    corner: Option<usize>,
     sides: Option<u8>,
     hall_density: Option<f32>,
     balconies: Option<f32>,
@@ -114,24 +119,32 @@ fn spiral(p: &mut Project, key: &str, base: bool, top: bool) -> Result<()> {
         add("box", [-1.55, 0.09, 0.], [0.90, 0.18, 4.], [0.; 3], stone)
     }
     for s in [-1., 1.] {
-        if s < 0. {
-            add("box", [0., 1.6, s * 1.94], [4., 3.2, 0.12], [0.; 3], stone);
-        } else {
-            add(
-                "pane",
-                [0., 1.6, 1.94],
-                [3.62, 3.2, 0.075],
-                [0.; 3],
-                "#598093",
-            );
-            for x in [-1.9, 1.9] {
-                add("box", [x, 1.6, 1.94], [0.2, 3.2, 0.16], [0.; 3], steel);
-            }
-            for x in [-0.9, 0., 0.9] {
-                add("box", [x, 1.6, 1.99], [0.075, 3.2, 0.13], [0.; 3], steel);
-            }
-            add("box", [0., 0.13, 1.99], [4., 0.26, 0.18], [0.; 3], stone);
+        add(
+            "pane",
+            [0., 1.6, s * 1.94],
+            [3.62, 3.2, 0.075],
+            [0.; 3],
+            "#598093",
+        );
+        for x in [-1.9, 1.9] {
+            add("box", [x, 1.6, s * 1.94], [0.2, 3.2, 0.16], [0.; 3], steel);
         }
+        for x in [-0.9, 0., 0.9] {
+            add(
+                "box",
+                [x, 1.6, s * 1.99],
+                [0.075, 3.2, 0.13],
+                [0.; 3],
+                steel,
+            );
+        }
+        add(
+            "box",
+            [0., 0.13, s * 1.99],
+            [4., 0.26, 0.18],
+            [0.; 3],
+            stone,
+        );
         add(
             "box",
             [-1.94, 1.6, s * 1.28],
@@ -234,6 +247,7 @@ fn module(
     width: f32,
     depth: f32,
     face: elevation::Face,
+    cut: bend::Cut,
     (double, density, lobby): (bool, f32, bool),
 ) -> Result<()> {
     if p.models.contains_key(key) {
@@ -261,10 +275,19 @@ fn module(
             0,
         ))
     };
-    if role == "hall" {
-        add("box", [0., 0.09, 0.], [width, 0.18, 2.4], wall);
-        add("box", [0., 3.14, 0.], [width, 0.12, 2.4], wall);
+    let is_hall = role == "hall";
+    let d = if is_hall { 2.4 } else { depth };
+    let mid = if is_hall { 0. } else { 1.2 + d / 2. };
+    cut.slab(width, mid, d, 0.09, 0.18, wall, &mut add);
+    cut.slab(width, mid, d, 3.14, 0.12, wall, &mut add);
+    let mut turns = vec![];
+    if is_hall {
         if !double {
+            let mut add = |shape: &str, mut pos: V, size: V, color: &str| {
+                pos[0] += cut.offset(-1.14);
+                add(shape, pos, size, color)
+            };
+            let width = cut.span(width, -1.14);
             add("box", [0., 0.89, -1.14], [width, 1.42, 0.12], wall);
             add("box", [0., 2.87, -1.14], [width, 0.42, 0.12], wall);
             add(
@@ -291,25 +314,44 @@ fn module(
             add("box", [0., 1.12, -1.03], [width, 0.07, 0.08], wood);
             add("box", [0., 0.26, -1.06], [width, 0.16, 0.04], steel);
         }
-        hall::props(face.seed, density, width, face.end, lobby, &mut add);
-        add("box", [0., 0.19, 0.], [width, 0.02, 1.36], accent);
+        hall::props(
+            face.seed,
+            density,
+            width,
+            face.end,
+            lobby,
+            &mut |shape, mut pos, size, color| {
+                pos[0] += cut.offset(1.2);
+                add(shape, pos, size, color)
+            },
+        );
+        cut.slab(width, 0., 1.36, 0.19, 0.02, accent, &mut add);
         add("box", [0., 3.05, 0.], [1.6, 0.06, 0.28], "#ffc478");
     } else {
-        add("box", [0., 0.09, 0.], [width, 0.18, depth], wall);
-        add("box", [0., 3.14, 0.], [width, 0.12, depth], wall);
         let private = role == "private";
         let lounge = role == "lounge";
         let rear = -depth / 2.;
         for s in [-1., 1.] {
             let x = (width / 2. - 0.06) * s;
+            let slope = s * if s < 0. { cut.left } else { cut.right };
+            let mut side = |_: &str, mut pos: V, mut size: V, color: &str| {
+                pos[0] += slope * (mid + pos[2]);
+                size[2] *= slope.hypot(1.);
+                turns.push((pos, size, slope.atan().to_degrees(), color.to_string()));
+            };
             if (lounge && s > 0.) || (private && s < 0.) {
                 // Both bays measure the shared opening from the hallway, even when depths differ.
-                add("box", [x, 1.63, rear + 0.54], [0.12, 2.9, 1.08], wall);
-                add("box", [x, 1.63, 1.08], [0.12, 2.9, depth - 2.16], wall);
-                add("box", [x, 2.79, rear + 1.62], [0.12, 0.58, 1.08], wood);
+                side("box", [x, 1.63, rear + 0.54], [0.12, 2.9, 1.08], wall);
+                side("box", [x, 1.63, 1.08], [0.12, 2.9, depth - 2.16], wall);
+                side("box", [x, 2.79, rear + 1.62], [0.12, 0.58, 1.08], wood);
             } else {
-                add("box", [x, 1.63, 0.], [0.12, 2.9, depth], wall);
+                side("box", [x, 1.63, 0.], [0.12, 2.9, depth], wall);
             }
+            let width = cut.span(width, 1.2);
+            let mut add = |shape: &str, mut pos: V, size: V, color: &str| {
+                pos[0] += cut.offset(1.2);
+                add(shape, pos, size, color)
+            };
             if !private {
                 add(
                     "box",
@@ -325,22 +367,46 @@ fn module(
                 );
             }
         }
-        if private {
-            add(
-                "box",
-                [0., 1.63, rear + 0.06],
-                [width - 0.24, 2.9, 0.12],
-                wall,
-            )
-        } else {
-            add(
-                "box",
-                [0., 2.79, -(depth / 2. - 0.06)],
-                [1.16, 0.58, 0.12],
-                wood,
-            );
+        {
+            let width = cut.span(width, 1.2);
+            let mut add = |shape: &str, mut pos: V, size: V, color: &str| {
+                pos[0] += cut.offset(1.2);
+                add(shape, pos, size, color)
+            };
+            if private {
+                add(
+                    "box",
+                    [0., 1.63, rear + 0.06],
+                    [width - 0.24, 2.9, 0.12],
+                    wall,
+                )
+            } else {
+                add(
+                    "box",
+                    [0., 2.79, -(depth / 2. - 0.06)],
+                    [1.16, 0.58, 0.12],
+                    wood,
+                );
+            }
         }
-        face.build(role, width, depth, &mut add);
+        face.build(
+            role,
+            cut.span(width, 1.2 + depth),
+            depth,
+            &mut |shape, mut pos, size, color| {
+                pos[0] += cut.offset(1.2 + depth);
+                add(shape, pos, size, color)
+            },
+        );
+        let width = cut.span(width, 1.2).min(cut.span(width, 1.2 + depth));
+        let mut add = |shape: &str, mut pos: V, size: V, color: &str| {
+            pos[0] += cut.offset(if cut.left + cut.right < 0. {
+                1.2 + depth
+            } else {
+                1.2
+            });
+            add(shape, pos, size, color)
+        };
         add("box", [0., 3.04, 0.], [1.15, 0.08, 0.24], "#ffc478");
         let dx = (width - 4.) / 2.;
         if lounge {
@@ -612,6 +678,17 @@ fn module(
             }
         }
     }
+    for (pos, size, angle, color) in turns {
+        nodes.push(builder::Node::free(
+            format!("p{}", nodes.len()),
+            "box".into(),
+            size,
+            pos,
+            [0., angle, 0.],
+            color,
+            0,
+        ))
+    }
     builder::define(p, key.into(), builder::Definition { version: 1, nodes })
 }
 
@@ -656,6 +733,17 @@ impl Scheme {
                 || (self.kind == "mixed" && self.floors < 3))
         {
             return Err("Suites need apartments or three or more mixed levels".into());
+        }
+        if !self.bend.is_finite()
+            || self.corner.is_some_and(|c| c == 0 || c >= self.bays)
+            || self.bend.abs()
+                > if self.corner.is_some() {
+                    35.
+                } else {
+                    15f32.min(150. / (self.bays - 1) as f32)
+                }
+        {
+            return Err("Use bend up to 15 degrees per joint, 150 total, or corner=1..bays-1 and up to 35 degrees".into());
         }
         let program = match self.kind.as_str() {
             "hotel" => ["bedroom", "bedroom", "bedroom", "utility"],
@@ -719,7 +807,8 @@ impl Scheme {
                     .fold(4.0, f32::max);
                 let v = loft::mix(self.seed ^ c as u32);
                 [
-                    span + 0.2 * (v % 3) as f32,
+                    span + 0.2 * (v % 3) as f32
+                        + (self.cut(c).left + self.cut(c).right).abs() * 8.4,
                     if self.paired() {
                         5.8 + 0.4 * ((v >> 8) % 4) as f32
                     } else {
@@ -742,9 +831,25 @@ impl Scheme {
         let gross = 32.
             + dims
                 .iter()
-                .map(|[w, d]| w * (d * sides as f32 + 2.4))
+                .enumerate()
+                .map(|(c, &[w, d])| {
+                    if self.double() {
+                        w * (2. * d + 2.4)
+                    } else {
+                        w * 2.4 + self.cut(c).span(w, 1.2 + d / 2.) * d
+                    }
+                })
                 .sum::<f32>();
-        let clear: Vec<_> = dims.iter().map(|[w, d]| (w - 0.24) * (d - 0.24)).collect();
+        let area = |sign: f32| {
+            dims.iter()
+                .enumerate()
+                .map(|(c, &[w, d])| {
+                    (self.cut(c).span(w, sign * (1.2 + d / 2.)) - 0.24) * (d - 0.24)
+                })
+                .collect::<Vec<_>>()
+        };
+        let clear = area(1.);
+        let back = self.double().then(|| area(-1.));
         let mut units = vec![];
         let mut balcony_count = 0;
         let mut windows = BTreeMap::new();
@@ -752,6 +857,11 @@ impl Scheme {
             for (f, row) in bank.iter().enumerate() {
                 for (c, role) in row.iter().enumerate() {
                     if *role == "lounge" {
+                        let clear = if i == 0 {
+                            &clear
+                        } else {
+                            back.as_ref().unwrap()
+                        };
                         let b = if i == 0 { c + 1 } else { c - 1 };
                         units.push(json!({"floor":f,"side":if i==0{"front"}else{"rear"},"entry":c,"bedroom":b,"combined_clear_m2_before_bath_partitions":clear[c]+clear[b]}));
                     }
@@ -766,22 +876,30 @@ impl Scheme {
             }
         }
         Ok(
-            json!({"sides":sides,"hall_density":self.hall_density.unwrap_or(0.55),"rear_floors_bottom_up":rear,"window_counts":windows,"window":self.window,"balcony_count":balcony_count,"balcony_depth_m":1.55,"suites":units,"west":"elevator","east":if self.spiral{"spiral"}else{"return stairs"},"hall_width_m":2.4,"room_clear_m2":clear,"bays_m":dims,"floor_height_m":3.2,"gross_plate_m2":gross,"gross_plate_ft2":gross*10.76391,"floors_bottom_up":rooms}),
+            json!({"bend":self.bend,"corner":self.corner,"sides":sides,"hall_density":self.hall_density.unwrap_or(0.55),"rear_floors_bottom_up":rear,"window_counts":windows,"window":self.window,"balcony_count":balcony_count,"balcony_depth_m":1.55,"suites":units,"west":"elevator","east":if self.spiral{"spiral"}else{"return stairs"},"hall_width_m":2.4,"rear_room_clear_m2":back,"room_clear_m2":clear,"bays_m":dims,"floor_height_m":3.2,"gross_plate_m2":gross,"gross_plate_ft2":gross*10.76391,"floors_bottom_up":rooms}),
         )
     }
     pub fn build(self, p: &mut Project) -> Result<()> {
         let schedule = self.schedule()?;
         let dims = self.dimensions(&schedule);
-        self.roof(p, &dims)?;
+        if self.bend == 0. {
+            self.roof(p, &dims)?;
+        }
         let mut modules = std::collections::BTreeSet::new();
         for (f, row) in schedule.iter().enumerate() {
             let position = |x, z| {
                 let offset = rotate_y([x, f as f32 * 3.2, z], self.yaw);
                 std::array::from_fn(|i| self.position[i] + offset[i])
             };
-            let mut cursor = -2.;
+            let mut cursor = [-2., 0., -3.2];
+            let mut heading = 0.;
             for (c, role) in row.iter().enumerate() {
                 let [width, depth] = dims[c];
+                let cut = self.cut(c);
+                let along = |x, z| {
+                    let v = rotate_y([x, 0., z], heading);
+                    position(cursor[0] + v[0], cursor[2] + v[2])
+                };
                 for (kind, name, z) in [
                     (*role, format!("{}-{f}-{c}", self.id), depth / 2. - 2.),
                     ("hall", format!("{}-hall-{f}-{c}", self.id), -3.2),
@@ -813,7 +931,7 @@ impl Scheme {
                             ""
                         }
                     );
-                    let key = if rear && face.end != 0 {
+                    let key = if rear && (face.end != 0 || cut.left != 0. || cut.right != 0.) {
                         format!("{key}-r")
                     } else {
                         key
@@ -826,14 +944,20 @@ impl Scheme {
                             width,
                             depth,
                             face,
+                            if rear { cut.rear() } else { cut },
                             (self.double(), self.hall_density.unwrap_or(0.55), lobby),
                         )?
                     }
-                    let mut o = Object::new(&name, &key, position(cursor + width / 2., z));
-                    o.yaw = self.yaw + if rear { 180. } else { 0. };
+                    let mut o = Object::new(&name, &key, along(width / 2., z + 3.2));
+                    o.yaw = self.yaw + heading + if rear { 180. } else { 0. };
                     insert(&mut p.objects, o)?;
                 }
-                cursor += width;
+                let delta = rotate_y([width, 0., 0.], heading);
+                cursor[0] += delta[0];
+                cursor[2] += delta[2];
+                if cut.right != 0. {
+                    heading += self.bend;
+                }
             }
             let spiral_key = format!(
                 "{}-helix-{}",
@@ -860,9 +984,12 @@ impl Scheme {
                 } else {
                     "core-flight"
                 },
-                position(cursor + 2., -3.2),
+                {
+                    let v = rotate_y([2., 0., 0.], heading);
+                    position(cursor[0] + v[0], cursor[2] + v[2])
+                },
             );
-            stair.yaw = self.yaw;
+            stair.yaw = self.yaw + heading;
             insert(&mut p.objects, stair)?;
             let delta = rotate_y([-4., f as f32 * 3.2, -3.2], self.yaw);
             let pos = std::array::from_fn(|i| self.position[i] + delta[i]);

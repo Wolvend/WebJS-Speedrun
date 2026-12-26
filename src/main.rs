@@ -952,7 +952,7 @@ mod tests{
         }
         for f in catalog(){
             assert!(ids.insert(&f.id)); assert!(!f.parts.is_empty());
-            assert!(f.parts.iter().all(|p|matches!(p.shape.as_str(),"box"|"cylinder"|"sphere"|"cone"|"torus")&&valid_color(&p.color)&&p.s.iter().all(|x|*x>0.)));
+            assert!(f.parts.iter().all(|p|matches!(p.shape.as_str(),"box"|"cylinder"|"sphere"|"cone"|"torus"|"pane")&&valid_color(&p.color)&&p.s.iter().all(|x|*x>0.)));
         }
     }
     #[test] fn snap_rotated_and_negative(){

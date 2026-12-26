@@ -294,3 +294,11 @@ values add plates and end signs, 0.23 adds lobby mailboxes and seeded furniture 
 fire equipment, 0.55 adds plants, 0.8 adds sconces in middle bays. The default
 is 0.55. Decorations occupy one edge to preserve the main walking lane.
 These are schematic models without building-code certification.
+
+### Angled wings
+
+* `scheme apartment crescent 4 8 sides=2 bend=12 hall=1 window=wildcard` turns 12 degrees at each of seven seams.
+* `scheme hotel elbow 4 6 bend=-30 corner=3` turns once after bay three.
+* Virtual MCP accepts numeric `bend` and optional `corner` on scheme for both inspect and edit. Zero keeps the straight layout. Use up to 15 degrees per seam and 150 total, or 35 degrees at a single corner.
+
+Rooms widen to preserve furniture clearance. The included angle is split across each joint using tapered floor and ceiling panels. The curve is faceted. Bent buildings use plain ceiling slabs for the roof and omit the straight decorative crown. Estimated room areas use mid-depth widths. Large double-sided wings can reach the project model limit earlier than straight wings.
