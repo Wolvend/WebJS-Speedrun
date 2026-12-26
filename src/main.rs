@@ -21,6 +21,7 @@ mod spatial;
 mod rank;
 mod forge;
 mod transit;
+mod basin;
 mod kit;
 mod stairs;
 mod interiors;
@@ -212,6 +213,7 @@ struct AtRevision { base_revision: u64 }
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
     Kit(kit::Plan),
+    Basin(basin::Request),
     Transit(transit::Request),
     Forge(forge::Recipe),
     Arrange(arrange::Request),
@@ -420,7 +422,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         Op::Compose(r)=>spatial::build(objects,r)?,
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Lift{..}|Op::Kit(_)|Op::Transit(_)|Op::Forge(_)|Op::FacadeKit(_)|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::PreferProps(_)|Op::ResetPropTaste|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Lift{..}|Op::Kit(_)|Op::Basin(_)|Op::Transit(_)|Op::Forge(_)|Op::FacadeKit(_)|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::PreferProps(_)|Op::ResetPropTaste|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -575,6 +577,7 @@ impl State {
                 Op::Key{id,frame,value}=>motion::key(&mut next,id,frame,value)?,
                 Op::Clear=>{next.objects.clear();next.timeline=Default::default();}
                 Op::Kit(r)=>r.build(&mut next)?,
+                Op::Basin(r)=>{r.build(&mut next)?;},
                 Op::Transit(r)=>r.build(&mut next)?,
                 Op::Forge(r)=>r.build(&mut next)?,
                 Op::FacadeKit(r)=>r.build(&mut next)?,
@@ -962,7 +965,7 @@ mod tests{
     use super::*;
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
-        assert_eq!(catalog().len(),170);
+        assert_eq!(catalog().len(),171);
         for (id,kit) in library::kits(){
             assert!(!kit.members.is_empty());
             let mut project=Project::empty();

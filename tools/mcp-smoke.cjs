@@ -46,6 +46,19 @@ async function run(){
       {op:'generate',id:'valley',layout:'mountain',origin:[0,0,0],seed:42,cells:32,spacing:16,relief:32,rockiness:0.05,density:0.1,profile:'glacial',greenery:0.1},
       {op:'transit',id:'line',terrain:'valley-ground',density:0.85}
     ]})).instances>500);
+    const basin={id:'line',seed:42,density:0.85};
+    const basinPlan=data(await rpc('maker_inspect',{basin}));
+    assert.equal(basinPlan.stations.length,2);
+    const coastPlan=data(await rpc('maker_inspect',{basin:{...basin,ocean:true}}));
+    assert.ok(coastPlan.site_checks.every(s=>s.min_depth_m>=5));
+    console.log(coastPlan);
+    const startOcean=performance.now();
+    const ocean=data(await rpc('maker_edit',{base_revision:0,dry_run:true,ops:[{op:'basin',...basin,ocean:true}]}));
+    console.log("Coast",ocean.instances,"instances, dry run ms",performance.now()-startOcean);
+    const startBasin=performance.now();
+    const sceneBasin=data(await rpc('maker_edit',{base_revision:0,dry_run:true,ops:[{op:'basin',...basin}]}));
+    console.log('Basin',basinPlan,sceneBasin.instances,'instances, dry run ms',performance.now()-startBasin);
+    assert.ok(sceneBasin.instances>1000);
     const dry=op=>rpc('maker_edit',{base_revision:0,dry_run:true,ops:[op]});
     assert.equal((await dry({op:'loft',...loft,max_parts:estimate.parts-1})).isError,true);
     assert.equal(data(await dry({op:'loft',...loft,economy:true})).instances,estimate.economy_parts);

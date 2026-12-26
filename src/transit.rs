@@ -221,6 +221,33 @@ impl Request {
     }
     pub fn build(&self, p: &mut Project) -> Result<()> {
         let r = self.plan(p)?;
+        self.install(p, r)
+    }
+    pub(super) fn shoreline(
+        p: &mut Project,
+        id: String,
+        points: Vec<V>,
+        ground: Vec<f32>,
+    ) -> Result<()> {
+        let yaw = if points[2][2] > 0. { 90. } else { -90. };
+        Self {
+            id,
+            terrain: String::new(),
+            density: None,
+        }
+        .install(
+            p,
+            Route {
+                points,
+                ground,
+                stops: vec![2, N - 2],
+                yaw,
+                score: 0.,
+                demand: 0.,
+            },
+        )
+    }
+    fn install(&self, p: &mut Project, r: Route) -> Result<()> {
         let mut place =
             |suffix: String, def: builder::Definition, pos: V, yaw: f32| -> Result<()> {
                 let id = format!("{}-{suffix}", self.id);

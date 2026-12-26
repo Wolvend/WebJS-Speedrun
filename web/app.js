@@ -5,7 +5,7 @@ const view=$('view');
 const scene=new THREE.Scene();
 scene.background=new THREE.Color('#97b2c4');
 scene.fog=new THREE.FogExp2('#97b2c4',0.016);
-const camera=new THREE.PerspectiveCamera(49,1,.1,900);
+const camera=new THREE.PerspectiveCamera(49,1,.1,5500);
 const target=new THREE.Vector3(0,3,12);
 camera.position.set(-4.3,12.8,-19.5);
 const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
@@ -327,10 +327,12 @@ standard.onBeforeCompile=shader=>{
       float footprint=fwidth(p.y);
       float wave=(1.-smoothstep(.06,.32,footprint))*sin(p.y*8.+sin(p.x*2.))
         +(1.-smoothstep(.025,.14,footprint))*sin(dot(p,vec2(3.,17.)));
+      float swell=sin(dot(p,vec2(.24,.71))+1.9*sin(p.x*.21+p.y*.09)+sin(p.y*.35))+.54*sin(dot(p,vec2(-.54,1.43))+sin(p.x*.4));
+      wave+=swell*(1.-smoothstep(1.,5.,footprint));
       uv+=vec2(.0015,.004)*wave;
       float grazing=1.-abs(normalize(cameraPosition-worldPoint).y);
       vec3 sky=texture2D(reflected,clamp(uv,.002,.998)).rgb;
-      outgoingLight=mix(outgoingLight*.54,sky*vec3(.78,.92,1.),.34+.53*grazing)+.009*wave;
+      outgoingLight=mix(outgoingLight*.39+vec3(.004,.039,.047),sky*vec3(.64,.84,.96),.15+.62*grazing*grazing)+.006*wave;
     }
     #include <opaque_fragment>
   `);
@@ -507,7 +509,7 @@ function buildMesh(batch,material,source=objects){
       if(batch.heights && source[o.id]?.mountain)finish[i]=-312;
       else if(batch.heights && (source[o.id]?.roads||source[o.id]?.woodland))finish[i]=-310;
       else if(batch.heights && source[o.id]?.streets)finish[i]=source[o.id].routes?.length?-210:(source[o.id].village?-100:-10)-source[o.id].streets;
-      else if(type==='water-plane' && !o.r[0] && !o.r[2]){
+      else if((type==='water-plane'||type==='ocean-plane') && !o.r[0] && !o.r[2]){
         finish[i]=-1;waterY=o.p[1]+o.s[1]/2;
       }else if((type==='apartment-stack'||type==='twin-tower') && o.color==='#5e8a9a'){
         const n=Math.sin(o.p[0]*12.99+o.p[1]*78.23+o.p[2]*41.7)*43758.54;
@@ -1114,6 +1116,11 @@ async function command(text){
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
   if(verb==='models'||verb==='architecture')return openBook();
+  if(verb==='basin'||verb==='coast'){
+    const [id='lake',seed='42',density='0.8']=args;
+    await change([{op:'basin',id,ocean:verb==='coast',seed:Number(seed),density:Number(density)}]);
+    select(id+'-tram');await openMotion();return;
+  }
   if(verb==='transit'){
     const [terrain,id='line',density='0.5']=args;
     await change([{op:'transit',terrain,id,density:Number(density)}]);

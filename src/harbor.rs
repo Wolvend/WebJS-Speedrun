@@ -506,5 +506,7 @@ fn finger_dock() -> Prefab {
 }
 
 pub fn models() -> Vec<Prefab> {
-    vec![crane(), container(), tug(), finger_dock()]
+    let mut ocean = prefab("ocean-plane", "Open sea");
+    slab(&mut ocean, [0., -0.025, 0.], [36., 0.05, 22.], "#255866");
+    vec![crane(), container(), tug(), finger_dock(), ocean]
 }

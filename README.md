@@ -378,3 +378,19 @@ On a generated, unrotated 160–1000 m patch, enter `transit valley-ground line 
 Use maker_edit with `{"op":"transit","id":"line","terrain":"valley-ground","density":0.85}` in ops. The generated line uses 51 or 52 model slots. Undo before trying a different route. This is a baked shuttle. Regenerate after editing the terrain.
 
 The solver tests four orientations with smooth offsets and bends, scores height and support cost, and uses nearby object footprints and height as a rough destination proxy. Density (0–1, default 0.5) weights that proxy. At 0.65 or above on patches at least 450 m wide, it requests a middle station. It can reject cluttered sites. To reserve a corridor, generate terrain before adding dense scenery. The 3.5% grade cap, 14 m/s speed cap and eight-second stops are simulation settings. This version has no pedestrian access solver, signaling, road crossings, tunnels or train dispatch. Check clearances visually, especially small props and steep slopes.
+
+### Two towns, one terrain model
+
+In an empty scene use `basin line 42 0.85` for a glacial lake or `coast line 42 0.85` for the sea. Open Play to follow the shuttle timeline. These recipes are centred at the origin and do not accommodate existing scenery. For the virtual MCP, first pass the following to maker_inspect.
+
+```json
+{"basin":{"id":"line","seed":42,"ocean":true,"density":0.85,"balance":0.5,"forest":0.65,"peaks":910,"spacing":740}}
+```
+
+Use the inner object with `"op":"basin"` in maker_edit. Use dry_run to verify project capacity. The preview returns modelled capacity, rail length including terminal overruns, maximum track lift and, on the coast, sampled berth depth and fraction of suitable frontage. The site screen assumes a 4 m ship draft with 1 m spare in this simulation. It tests 11 positions per bank. It does not simulate tides, shipping channels or waves.
+
+- Density, forest and balance run from 0 to 1. Higher balance favours the eastern settlement. Building demand uses station access, assumed employment centres, waterfront and street proximity.
+- Relief sets local relief amplitude in metres (60–185). Lake sets the approximate short radius in metres (60–96) for inland mode.
+- Ocean mode uses a 640 m core with 10 m terrain sampling and 19 neighbouring patches sampled at 20 m. Peaks controls the outer height scale (350–1600 m). Spacing sets approximate ridge spacing (280–1800 m). Actual summit heights and positions depend on the seed and erosion. Grid runoff and downhill sediment redistribution are visual approximations.
+- The coast uses 96 m cargo vessels, fixed quay layouts and an animated passenger shuttle. Ships are stationary. The solver assumes two opposed settlements with road grids and straight quays. There is no regional freight economy or automatic worldwide network.
+- Run `node tools/basin-smoke.cjs URL coast` on a disposable empty editor for browser checks and captures. Omit coast for the inland version.
