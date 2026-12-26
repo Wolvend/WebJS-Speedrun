@@ -8,6 +8,7 @@ pub struct Scheme {
     floors: usize,
     #[serde(default)]
     spiral: bool,
+    suites: Option<bool>,
     bays: usize,
     #[serde(default)]
     seed: u32,
@@ -229,25 +230,33 @@ fn module(p: &mut Project, key: &str, role: &str, width: f32, depth: f32) -> Res
     } else {
         add("box", [0., 0.09, 0.], [width, 0.18, depth], wall);
         add("box", [0., 3.14, 0.], [width, 0.12, depth], wall);
+        let private = role == "private";
+        let lounge = role == "lounge";
+        let rear = -depth / 2.;
         for s in [-1., 1.] {
-            add(
-                "box",
-                [(width / 2. - 0.06) * s, 1.63, 0.],
-                [0.12, 2.9, depth],
-                wall,
-            );
-            add(
-                "box",
-                [(width / 4. + 0.23) * s, 1.63, -(depth / 2. - 0.06)],
-                [width / 2. - 0.70, 2.9, 0.12],
-                wall,
-            );
-            add(
-                "box",
-                [0.61 * s, 1.34, -(depth / 2. - 0.06)],
-                [0.07, 2.32, 0.16],
-                wood,
-            );
+            let x = (width / 2. - 0.06) * s;
+            if (lounge && s > 0.) || (private && s < 0.) {
+                // Both bays measure the shared opening from the hallway, even when depths differ.
+                add("box", [x, 1.63, rear + 0.54], [0.12, 2.9, 1.08], wall);
+                add("box", [x, 1.63, 1.08], [0.12, 2.9, depth - 2.16], wall);
+                add("box", [x, 2.79, rear + 1.62], [0.12, 0.58, 1.08], wood);
+            } else {
+                add("box", [x, 1.63, 0.], [0.12, 2.9, depth], wall);
+            }
+            if !private {
+                add(
+                    "box",
+                    [(width / 4. + 0.23) * s, 1.63, -(depth / 2. - 0.06)],
+                    [width / 2. - 0.70, 2.9, 0.12],
+                    wall,
+                );
+                add(
+                    "box",
+                    [0.61 * s, 1.34, -(depth / 2. - 0.06)],
+                    [0.07, 2.32, 0.16],
+                    wood,
+                );
+            }
             add(
                 "box",
                 [(width / 4. + 0.30) * s, 1.63, (depth / 2. - 0.06)],
@@ -255,12 +264,21 @@ fn module(p: &mut Project, key: &str, role: &str, width: f32, depth: f32) -> Res
                 wood,
             );
         }
-        add(
-            "box",
-            [0., 2.79, -(depth / 2. - 0.06)],
-            [1.16, 0.58, 0.12],
-            wood,
-        );
+        if private {
+            add(
+                "box",
+                [0., 1.63, rear + 0.06],
+                [width - 0.24, 2.9, 0.12],
+                wall,
+            )
+        } else {
+            add(
+                "box",
+                [0., 2.79, -(depth / 2. - 0.06)],
+                [1.16, 0.58, 0.12],
+                wood,
+            );
+        }
         add(
             "box",
             [0., 2.79, (depth / 2. - 0.06)],
@@ -305,8 +323,192 @@ fn module(p: &mut Project, key: &str, role: &str, width: f32, depth: f32) -> Res
             );
         }
         let dx = (width - 4.) / 2.;
+        if lounge {
+            // A short galley, away from the route between entrance and bedroom.
+            let left = -width / 2. + 0.13;
+            add(
+                "box",
+                [left + 0.32, 0.60, rear + 1.44],
+                [0.64, 0.84, 2.56],
+                wood,
+            );
+            add(
+                "box",
+                [left + 0.34, 1.06, rear + 1.44],
+                [0.68, 0.08, 2.58],
+                wall,
+            );
+            for j in 0..4 {
+                add(
+                    "box",
+                    [left + 0.655, 0.61, rear + 0.48 + j as f32 * 0.64],
+                    [0.03, 0.76, 0.61],
+                    accent,
+                );
+                add(
+                    "box",
+                    [left + 0.18, 2.16, rear + 0.48 + j as f32 * 0.64],
+                    [0.36, 0.74, 0.62],
+                    wood,
+                );
+            }
+            add(
+                "box",
+                [left + 0.33, 1.115, rear + 0.66],
+                [0.43, 0.03, 0.62],
+                steel,
+            );
+            add(
+                "cylinder",
+                [left + 0.13, 1.24, rear + 0.66],
+                [0.04, 0.28, 0.04],
+                steel,
+            );
+            add(
+                "box",
+                [left + 0.24, 1.37, rear + 0.66],
+                [0.24, 0.04, 0.04],
+                steel,
+            );
+            for z in [1.82, 2.28] {
+                add(
+                    "cylinder",
+                    [left + 0.32, 1.12, rear + z],
+                    [0.34, 0.04, 0.34],
+                    steel,
+                );
+            }
+            let tx = width / 2. - 1.04;
+            add(
+                "cylinder",
+                [tx, 0.57, rear + 0.61],
+                [0.18, 0.78, 0.18],
+                steel,
+            );
+            add(
+                "cylinder",
+                [tx, 0.99, rear + 0.61],
+                [0.86, 0.06, 0.86],
+                wood,
+            );
+            for s in [-1., 1.] {
+                add(
+                    "cushion",
+                    [tx + s * 0.66, 0.42, rear + 0.61],
+                    [0.36, 0.48, 0.4],
+                    accent,
+                )
+            }
+        }
+        if private {
+            // Enclosed bath with a recessed opening onto the private vestibule.
+            let right = width / 2. - 0.12;
+            let x = right - 2.10;
+            add(
+                "box",
+                [x + 1.05, 0.2, rear + 1.25],
+                [2.1, 0.04, 2.25],
+                "#739395",
+            );
+            add("box", [x + 1.05, 1.63, rear + 2.38], [2.1, 2.9, 0.12], wall);
+            for (offset, len) in [(0.44, 0.64), (2.06, 0.54)] {
+                add("box", [x, 1.63, rear + offset], [0.11, 2.9, len], wall);
+            }
+            add("box", [x, 2.79, rear + 1.275], [0.11, 0.58, 1.03], wood);
+            add(
+                "box",
+                [right - 0.49, 0.26, rear + 0.61],
+                [0.96, 0.08, 0.96],
+                wall,
+            );
+            add(
+                "pane",
+                [right - 0.49, 1.35, rear + 1.1],
+                [0.96, 2.14, 0.04],
+                "#86c6d9",
+            );
+            add(
+                "box",
+                [right - 0.18, 0.66, rear + 1.78],
+                [0.34, 0.88, 0.54],
+                wall,
+            );
+            add(
+                "cylinder",
+                [right - 0.51, 0.44, rear + 1.78],
+                [0.62, 0.44, 0.43],
+                "#fff8ee",
+            );
+            add(
+                "box",
+                [x + 0.51, 0.61, rear + 2.07],
+                [0.77, 0.78, 0.47],
+                wood,
+            );
+            add(
+                "cylinder",
+                [x + 0.51, 1.06, rear + 2.07],
+                [0.55, 0.12, 0.38],
+                wall,
+            );
+            add(
+                "pane",
+                [x + 0.51, 1.63, rear + 2.3],
+                [0.7, 0.86, 0.02],
+                "#aacccc",
+            );
+        }
+        if private {
+            let x = width / 2. - 0.45;
+            let z = depth / 2. - 0.38;
+            add("box", [x, 0.49, z], [0.56, 0.62, 0.5], wood);
+            add("cylinder", [x, 1.01, z], [0.05, 0.42, 0.05], steel);
+            add("cylinder", [x, 1.28, z], [0.33, 0.29, 0.33], "#ffc478");
+            add(
+                "woven",
+                [0., 0.193, depth / 2. - 1.56],
+                [2.97, 0.026, 2.36],
+                accent,
+            );
+        }
+        if lounge {
+            let x = -width / 2. + 0.65;
+            add(
+                "cylinder",
+                [x, 0.42, depth / 2. - 0.55],
+                [0.44, 0.48, 0.44],
+                wood,
+            );
+            add(
+                "fronds",
+                [x, 1.15, depth / 2. - 0.55],
+                [0.92, 1.09, 0.82],
+                "#478151",
+            );
+            add(
+                "box",
+                [-0.07, 0.737, depth / 2. - 1.64],
+                [0.24, 0.05, 0.29],
+                wood,
+            );
+            add(
+                "cylinder",
+                [0.14, 0.79, depth / 2. - 1.88],
+                [0.13, 0.16, 0.13],
+                wall,
+            );
+        }
+        let shift = if private || lounge {
+            depth / 2. - 1.99
+        } else {
+            0.
+        };
+        let mut add = |shape: &str, mut pos: V, size, c: &str| {
+            pos[2] += shift;
+            add(shape, pos, size, c)
+        };
         match role {
-            "bedroom" => {
+            "bedroom" | "private" => {
                 add("box", [0.8 + dx, 0.39, 0.45], [2.05, 0.42, 1.48], wood);
                 add("cushion", [0.8 + dx, 0.71, 0.45], [2.08, 0.24, 1.5], wall);
                 add(
@@ -318,9 +520,14 @@ fn module(p: &mut Project, key: &str, role: &str, width: f32, depth: f32) -> Res
                 for z in [0.09, 0.81] {
                     add("cushion", [1.54 + dx, 0.94, z], [0.45, 0.22, 0.65], wall)
                 }
-                add("box", [-1.53 - dx, 1.31, -0.88], [0.68, 2.26, 1.36], wood);
+                add(
+                    "box",
+                    [-1.53 - dx, 1.31, if private { 0.25 } else { -0.88 }],
+                    [0.68, 2.26, 1.36],
+                    wood,
+                );
             }
-            "living" => {
+            "living" | "lounge" => {
                 add("woven", [0., 0.195, 0.16], [2.83, 0.03, 2.36], wood);
                 add(
                     "cushion",
@@ -389,6 +596,12 @@ fn module(p: &mut Project, key: &str, role: &str, width: f32, depth: f32) -> Res
 }
 
 impl Scheme {
+    fn paired(&self) -> bool {
+        self.suites.unwrap_or(self.kind == "apartment")
+    }
+    fn residential(&self, f: usize) -> bool {
+        self.paired() && ((self.kind == "apartment" && f >= 1) || (self.kind == "mixed" && f >= 2))
+    }
     fn schedule(&self) -> Result<Vec<Vec<&'static str>>> {
         if !valid_id(&self.id)
             || !(2..=24).contains(&self.floors)
@@ -396,6 +609,12 @@ impl Scheme {
             || !range(self.yaw, -36000., 36000.)
         {
             return Err("Use a short ID, 2..24 floors and 3..16 bays".into());
+        }
+        if self.paired()
+            && (!matches!(self.kind.as_str(), "apartment" | "mixed")
+                || (self.kind == "mixed" && self.floors < 3))
+        {
+            return Err("Suites need apartments or three or more mixed levels".into());
         }
         let program = match self.kind.as_str() {
             "hotel" => ["bedroom", "bedroom", "bedroom", "utility"],
@@ -409,7 +628,25 @@ impl Scheme {
             .map(|f| {
                 (0..self.bays)
                     .map(|c| {
-                        if f == 0 && c == self.bays / 2 {
+                        if self.residential(f) {
+                            if c % 2 == 1 {
+                                "private"
+                            } else if c + 1 < self.bays {
+                                "lounge"
+                            } else {
+                                "utility"
+                            }
+                        } else if self.paired()
+                            && f == 0
+                            && self.kind == "apartment"
+                            && c != self.bays / 2
+                        {
+                            if c % 2 == 0 {
+                                "office"
+                            } else {
+                                "utility"
+                            }
+                        } else if f == 0 && c == self.bays / 2 {
                             "lobby"
                         } else if f == 0 && matches!(self.kind.as_str(), "mixed" | "retail") {
                             "shop"
@@ -431,7 +668,8 @@ impl Scheme {
                     .iter()
                     .map(|r| match r[c] {
                         "lobby" => 5.8f32,
-                        "living" => 5.2,
+                        "living" | "lounge" => 5.2,
+                        "private" => 4.4,
                         "shop" => 4.6,
                         "office" => 4.4,
                         _ => 4.,
@@ -440,7 +678,11 @@ impl Scheme {
                 let v = loft::mix(self.seed ^ c as u32);
                 [
                     span + 0.2 * (v % 3) as f32,
-                    4. + 0.4 * ((v >> 8) % 5) as f32,
+                    if self.paired() {
+                        5.8 + 0.4 * ((v >> 8) % 4) as f32
+                    } else {
+                        4. + 0.4 * ((v >> 8) % 5) as f32
+                    },
                 ]
             })
             .collect()
@@ -450,8 +692,12 @@ impl Scheme {
         let dims = self.dimensions(&rooms);
         let gross = 32. + dims.iter().map(|[w, d]| w * (d + 2.4)).sum::<f32>();
         let clear: Vec<_> = dims.iter().map(|[w, d]| (w - 0.24) * (d - 0.24)).collect();
+        let units:Vec<_>=rooms.iter().enumerate().flat_map(|(floor,row)|{
+          let clear=&clear;
+          row.iter().enumerate().filter_map(move |(c,kind)|(*kind=="lounge").then(||json!({"floor":floor,"entry":c,"bedroom":c+1,"combined_clear_m2_before_bath_partitions":clear[c]+clear[c+1]})))
+        }).collect();
         Ok(
-            json!({"west":"elevator","east":if self.spiral{"spiral"}else{"return stairs"},"hall_width_m":2.4,"room_clear_m2":clear,"bays_m":dims,"floor_height_m":3.2,"gross_plate_m2":gross,"gross_plate_ft2":gross*10.76391,"floors_bottom_up":rooms}),
+            json!({"suites":units,"west":"elevator","east":if self.spiral{"spiral"}else{"return stairs"},"hall_width_m":2.4,"room_clear_m2":clear,"bays_m":dims,"floor_height_m":3.2,"gross_plate_m2":gross,"gross_plate_ft2":gross*10.76391,"floors_bottom_up":rooms}),
         )
     }
     pub fn build(self, p: &mut Project) -> Result<()> {
@@ -601,5 +847,36 @@ fn floors_match() {
         );
         assert_eq!(p.objects["wing-lift-0"].prefab, "lift-closed");
         assert!(call(&mut p, "wing", 4).is_err());
+    }
+}
+
+#[test]
+fn paired_units_open_into_each_other_across_unequal_depths() {
+    let r: Scheme = serde_json::from_value(
+        json!({"id":"home","kind":"apartment","seed":42,"floors":3,"bays":5,"yaw":37}),
+    )
+    .unwrap();
+    let report = r.inspect().unwrap();
+    assert_eq!(report["suites"].as_array().unwrap().len(), 4);
+    assert_eq!(report["floors_bottom_up"][1][4], "utility");
+    let mut p = Project::empty();
+    r.build(&mut p).unwrap();
+    builder::hydrate(&mut p).unwrap();
+    for col in 0..4 {
+        let o = &p.objects[&format!("home-1-{col}")];
+        let [w, d] = [0, 1].map(|j| report["bays_m"][col][j].as_f64().unwrap() as f32);
+        let occupied = |x: f32, z: f32| {
+            builder::parts(o).unwrap().iter().any(|b| {
+                (b.p[0] - x).abs() < b.s[0] / 2.
+                    && (b.p[2] - z).abs() < b.s[2] / 2.
+                    && (b.p[1] - 1.2).abs() < b.s[1] / 2.
+            })
+        };
+        let sign = if col % 2 == 0 { 1. } else { -1. };
+        for delta in [-0.45, 0., 0.45] {
+            assert!(!occupied(sign * (w / 2. - 0.06), 1.62 + delta - d / 2.));
+            assert!(occupied(-sign * (w / 2. - 0.06), 1.62 + delta - d / 2.));
+            assert_eq!(occupied(delta, 0.06 - d / 2.), col % 2 == 1);
+        }
     }
 }

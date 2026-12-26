@@ -131,7 +131,19 @@ spiral instead of return flights. Each level has a 3.2 m floor pitch. Gross area
 cores. `{"op":"lift","id":"wing","floor":2}` relocates the car and
 opens the destination landing instantly. Floor numbers start at zero.
 These schematic rooms use separate modules from fitted lofts.
-They do not use the loft walk solver or model complete dwellings.
+They do not use the loft walk solver.
+
+Apartment schemes pair bays above the ground floor by default. Use
+`"suites":false` for the previous independent bays. Mixed schemes can
+opt in with `"suites":true` for floor indices 2 and above. Each pair
+has one entrance to a lounge with a kitchenette, a connecting opening
+to a private bedroom and a partitioned bath. Odd end bays provide
+utility space. Inspect `suites` for each entry column, bedroom column
+and combined area before interior bath partitions. An example preview is
+`{"scheme":{"kind":"apartment","id":"home","seed":42,"floors":3,"bays":5}}`.
+The browser command `section home 1 0` clips the scene above level 1
+and frames columns 0 and 1. This is a local view change with no saved
+project edits. Use `section off` to restore the prior view.
 
 ## Room circulation
 

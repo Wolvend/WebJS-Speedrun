@@ -638,7 +638,12 @@ function refreshVillage(mesh,land,source=objects){
 }
 function dropBatch(key){
   const m=meshes.get(key);
-  if(m){if(m.material!==standard){m.material.map.dispose();m.material.dispose();}m.removeFromParent();m.geometry.dispose();m.dispose();meshes.delete(key);}
+  if(!m)return;
+  if(m.material!==loftGlass){
+    if(m.material!==standard){m.material.map?.dispose();m.material.dispose();}
+    m.geometry.dispose();
+  }
+  m.removeFromParent();m.dispose();meshes.delete(key);
 }
 function rebuild(w){
   stopMotion();
@@ -761,6 +766,7 @@ function extendWorld(group,items,source){
 }
 
 function refresh(w){
+  if(sectionPose)refreshSectionCaps();
   const region=new THREE.Box3();
   for(const mesh of meshes.values()){
     if(!mesh.userData.terrain)continue;
@@ -950,7 +956,49 @@ function properties(){
   $('yaw').value=Number(o.yaw.toFixed(2));$('scale').value=Number(o.scale.toFixed(3));
   $('paint').value=o.color??'#718084';
 }
+let sectionPose=null,sectionCaps=null;
+function refreshSectionCaps(){
+  if(sectionCaps){scene.remove(sectionCaps);sectionCaps.material.dispose();sectionCaps.dispose();sectionCaps=null;}
+  if(!sectionPose)return;
+  const slices=[],matrix=new THREE.Matrix4(),pos=new THREE.Vector3(),rot=new THREE.Quaternion(),size=new THREE.Vector3();
+  const {prefix,cut}=sectionPose;
+  for(const mesh of meshes.values()){
+    if(mesh.material!==standard)continue;
+    mesh.userData.ids.forEach((id,i)=>{
+      if(!id.startsWith(prefix))return;
+      mesh.getMatrixAt(i,matrix);matrix.decompose(pos,rot,size);
+      if(size.y<1.8||Math.abs(pos.y-cut)>=size.y/2||Math.abs(rot.x)+Math.abs(rot.z)>.001)return;
+      pos.y=cut-.009;size.y=.014;
+      slices.push(matrix.compose(pos,rot,size).clone());
+    });
+  }
+  if(!slices.length)return;
+  sectionCaps=new THREE.InstancedMesh(geometries.box,new THREE.MeshBasicMaterial({color:'#433932'}),slices.length);
+  slices.forEach((m,i)=>sectionCaps.setMatrixAt(i,m));
+  scene.add(sectionCaps);
+}
+function section(id,floor=1,column=0){
+  if(id==='off'){
+    renderer.clippingPlanes=[];
+    if(sectionPose){camera.position.copy(sectionPose.eye);target.copy(sectionPose.aim)}
+    sectionPose=null;refreshSectionCaps();renderer.shadowMap.enabled=quality!=='eco';invalidate();return;
+  }
+  const a=objects[id+'-'+floor+'-'+column], b=objects[id+'-'+floor+'-'+(column+1)];
+  if(!Number.isInteger(floor)||!Number.isInteger(column)||!a||!b||!objects[id+'-hall-'+floor+'-'+column])throw Error('Use section wing 1 0 for a floor and its first two bays.');
+  sectionPose??={eye:camera.position.clone(),aim:target.clone()};
+  const y=a.position[1];
+  sectionPose.prefix=id+'-';sectionPose.cut=y+2.28;
+  renderer.clippingPlanes=[new THREE.Plane(new THREE.Vector3(0,-1,0),sectionPose.cut)];
+  renderer.shadowMap.enabled=false;
+  refreshSectionCaps();
+  target.fromArray(a.position).lerp(new THREE.Vector3(...b.position),.5);
+  target.y+=.55;
+  const yaw=a.yaw*degrees;
+  camera.position.copy(target).add(new THREE.Vector3(-Math.sin(yaw)*4.2,Math.max(10,14/camera.aspect),-Math.cos(yaw)*4.2));
+  invalidate();msg('Level '+floor+' · Section through bays '+column+' and '+(column+1)+' · section off to restore');
+}
 function preset(name){
+  if(sectionPose)section('off');
   cameraSlot=name;
   if(name==='street'){camera.position.set(-5.2,3.3,-10);target.set(0,2.9,12);}
   else if(name==='top'){camera.position.set(0,56,3.5);target.set(0,0,6);}
@@ -1033,6 +1081,7 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='section')return section(args[0],Number(args[1]??1),Number(args[2]??0));
   if(verb==='scheme'){
     const [kind='mixed',id=unique('wing'),floors='4',bays='5']=args;
     await change([{op:'scheme',kind,id,spiral:args[4]==='spiral',floors:Number(floors),bays:Number(bays),seed:42,position:[target.x,0,target.z]}]);
