@@ -962,6 +962,13 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='map'||raw.includes(' between ')||raw.includes(' separated by ')){
+    const id=unique('region');
+    await change([{op:'compose',id,text:verb==='map'?args.join(' '):raw,seed:42,origin:[target.x,0,target.z]}]);
+    select(id+'-11-ground');
+    for(const key of Object.keys(objects))if(key.startsWith(id+'-')&&key.endsWith('-ground'))selection.add(key);
+    frame();select(null);return;
+  }
   if(verb==='generate'){
     const [layout='village',seed='42',cells='8',relief='5']=args;
     const id=unique(layout);

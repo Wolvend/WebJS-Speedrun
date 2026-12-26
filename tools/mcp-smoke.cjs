@@ -45,6 +45,9 @@ async function run(){
     const dry=op=>rpc('maker_edit',{base_revision:0,dry_run:true,ops:[op]});
     assert.equal((await dry({op:'loft',...loft,max_parts:estimate.parts-1})).isError,true);
     assert.equal(data(await dry({op:'loft',...loft,economy:true})).instances,estimate.economy_parts);
+    const scene=data(await rpc('maker_inspect',{compose:{id:'valley',seed:42,text:'a lake between 2 cities'}}));
+    assert.deepEqual(scene.between,['city','lake','city']);
+    assert.ok(data(await dry(scene)).instances>0);
     const samples=[[],[]];
     for(let i=0;i<23;i++){
       for(const j of [i%2,1-i%2]){

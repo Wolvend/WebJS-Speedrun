@@ -13,6 +13,7 @@ mod blocks;
 mod skyline;
 mod ribbon;
 mod loft;
+mod spatial;
 mod stairs;
 mod interiors;
 mod mcp;
@@ -210,6 +211,7 @@ enum Op {
     Loft(loft::Recipe),
     Furnish{id:String,room:interiors::Room,#[serde(default)]seed:u32},
     Generate(world::Recipe),
+    Compose(spatial::Request),
     Transform {
         #[serde(default)] ids: Vec<String>,
         prefix: Option<String>,
@@ -388,6 +390,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
                 } else {(tmin[i]+tmax[i]-omin[i]-omax[i])*0.5};
             }
         }
+        Op::Compose(r)=>spatial::build(objects,r)?,
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
         Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
