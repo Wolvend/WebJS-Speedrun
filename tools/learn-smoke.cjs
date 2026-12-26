@@ -19,6 +19,15 @@ const assert=require('node:assert/strict');
  const project=()=>p.evaluate(()=>fetch('/api/project').then(r=>r.json()));
  assert.equal((await project()).revision,0);
  await p.locator('#explore').screenshot({path:'artifacts/'+(towers?'tower':'choice')+'-before.png'});
+ if(towers){
+   const plans=p.getByText('Floor plan',{exact:true});
+   assert.equal(await plans.count(),3);
+   for(let i=0;i<3;i++)await plans.first().click();
+   await p.getByText('Reroll rooms',{exact:true}).nth(1).click();
+   await p.getByText('Rooms · 43',{exact:true}).waitFor();
+   await p.locator('#explore').screenshot({path:'artifacts/floor-plans.png'});
+   await p.locator('#studies').getByText('Tower',{exact:true}).first().click();
+ }
  await p.getByText('Prefer',{exact:true}).nth(1).click();
  await p.waitForFunction(()=>document.querySelector('#study-status').textContent.includes('2 comparisons'));
  const key=towers?'architecture_taste':'taste';

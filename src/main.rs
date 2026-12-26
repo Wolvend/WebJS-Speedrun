@@ -13,6 +13,7 @@ mod blocks;
 mod skyline;
 mod ribbon;
 mod loft;
+mod circulation;
 mod spatial;
 mod rank;
 mod stairs;
@@ -753,11 +754,12 @@ fn handle(mut req:Request,state:&mut State,host:&str,ushbar:Option<&str>) {
         let result=body::<Edit>(&mut req).and_then(|edit|{
             let next=state.prepare(edit)?;
             validate_objects(&next.objects)?;
+            let plan=next.objects.values().find(|o|o.id.ends_with("-0-0")&&!state.project.objects.contains_key(&o.id)&&next.objects.contains_key(&format!("{}-core",o.id))).and_then(|o|circulation::inspect(&next,&o.id,true).ok());
             let changed:Objects=next.objects.into_iter()
                 .filter(|(id,o)|state.project.objects.get(id)!=Some(o)).collect();
             let parts=validate_objects(&changed)?;
             if parts>24000 {return Err("Preview exceeds 24,000 primitives".into());}
-            Ok(json!({"batches":compile(&changed,None)?,"objects":changed.len(),"parts":parts,"sources":changed}))
+            Ok(json!({"batches":compile(&changed,None)?,"objects":changed.len(),"parts":parts,"sources":changed,"plan":plan}))
         });
         match result {
             Ok(data)=>json_response(req,200,data),

@@ -64,6 +64,7 @@ fn merge(a: &mut Patch, b: Patch) {
     }
 }
 impl Node {
+    pub(super) fn name(&self)->&str{&self.id}
     pub(super) fn free(
         id: String,
         shape: String,

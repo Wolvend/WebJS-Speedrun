@@ -244,6 +244,20 @@ async function run(){
     assert.equal(ranked.votes,1);
     assert.equal((await choices()).votes,0);
     assert.notEqual(ranked.choices[0].index,0);
+    const built=data(await rpc('maker_edit',{base_revision:ranked.revision,ops:[towerPick.op]}));
+    const routes=async()=>data(await rpc('maker_inspect',{circulation:'study-0-0'}));
+    assert.equal((await routes()).edges_m.length,2);
+    const patch={op:'edit_part',model:'study-0-0',part:'west-front',patch:{offset:[-2.7,1.74,0],size:[.14,2.8,6]}};
+    const moved=await rpc('maker_edit',{base_revision:built.revision,ops:[patch]});
+    assert.equal(moved.isError,false);
+    assert.deepEqual((await routes()).rooms.map(r=>r.reachable),[false,true]);
+    const restored=data(await rpc('maker_history',{base_revision:data(moved).revision,action:'undo'}));
+    const west=(await routes()).rooms[0];
+    assert.equal(west.reachable,true);
+    const obstruction={...patch,part:'west-'+west.use,patch:{offset:[-2.7,.75,0],size:[.6,.8,2.6]}};
+    const occupied=await rpc('maker_edit',{base_revision:restored.revision,ops:[obstruction]});
+    assert.equal(occupied.isError,false);
+    assert.deepEqual((await routes()).rooms.map(r=>r.reachable),[false,true]);
     console.log('Native virtual MCP passed: five tools; blocked shell, URL and path; shared browser revision; foreign origin rejected.');
   }finally{
     clearTimeout(timeout);

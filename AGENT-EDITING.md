@@ -105,3 +105,22 @@ tower preferences only. Both changes use the normal revision and undo rules.
 The five weights cover density, base profile, crown profile, twist magnitude
 and handedness. Orientation and furniture are fixed within a batch so the
 comparison is about geometry. The ranker does not learn from screenshots.
+
+## Room circulation
+
+In Tower studies choose **Floor plan** to inspect the first ground floor.
+Green lines lead to the stair approach. **Reroll rooms** changes only the
+room seed for that candidate. Build preserves that seed.
+
+For a fitted loft created with ID `study`, pass
+`{"circulation":"study-0-0"}` to `maker_inspect`. The two suffixes are
+zero-based tower and floor indices. Each room has a local side, function,
+reachability and path length. The graph lists passable edges to the landing.
+Use `maker_inspect` with `{"model":"study-0-0","part":"*"}` to list editable
+parts. After editing a partition or furniture, inspect circulation again.
+
+The Rust check uses a 10 cm grid in local coordinates and a 35 cm margin
+around floor-model obstacles. It measures routes from a point just inside
+each room to the stair approach, excluding the shaft. It does not simulate
+climbing, external props, headroom on stairs or evacuation. It applies to
+new fitted lofts only. Economy and exterior-only models omit room geometry.

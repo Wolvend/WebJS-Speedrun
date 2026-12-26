@@ -2495,6 +2495,25 @@ $('motion-key').onclick=()=>run(async()=>{
 });
 
 let studySeed=42,studyTicket=0,towers=false;
+function floorCard(canvas,plan){
+  const ctx=canvas.getContext('2d');
+  canvas.width=canvas.height=560;
+  ctx.fillStyle='#efe6d4';ctx.fillRect(0,0,560,560);
+  ctx.translate(280,280);ctx.scale(34,34);
+  for(const [x,z,w,d,angle,color] of plan.boxes){
+    ctx.save();ctx.translate(x,z);ctx.rotate(-angle*Math.PI/180);
+    ctx.fillStyle=color;ctx.fillRect(-w/2,-d/2,w,d);ctx.restore();
+  }
+  ctx.fillStyle='#233449';ctx.beginPath();ctx.arc(0,0,1.45,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold .54px system-ui';ctx.fillText('Stairs',0,.16);
+  for(const room of plan.rooms){
+    ctx.lineWidth=.145;ctx.strokeStyle='#00855c';ctx.beginPath();
+    for(const [x,z] of room.path)ctx.lineTo(x,z);
+    ctx.stroke();
+    ctx.fillStyle=room.reachable?'#17312d':'#a32323';ctx.font='bold .64px system-ui';
+    ctx.fillText(room.use+' · '+(room.reachable?room.meters.toFixed(1)+' m':'blocked'),room.side==='west'?-4:4,6.7);
+  }
+}
 function towerCard(c,data){
   const shot=new THREE.Scene(),eye=new THREE.PerspectiveCamera(36,1,.1,500);
   const sun=new THREE.DirectionalLight('#ffebc9',3.2);
@@ -2541,8 +2560,9 @@ async function openStudies(text,architecture=towers){
       const card=document.createElement('section'),c=document.createElement('canvas');
       c.width=c.height=144;
       const ctx=c.getContext('2d');
+      let draft;
       if(architecture){
-        const data=await api('/api/draft',{base_revision:batch.revision,ops:[op]});
+        const data=draft=await api('/api/draft',{base_revision:batch.revision,ops:[op]});
         if(ticket!==studyTicket)return;
         towerCard(c,data);
       }else map.forEach((v,k)=>{
@@ -2570,6 +2590,25 @@ async function openStudies(text,architecture=towers){
         for(const key of Object.keys(objects))if(key.startsWith(op.id+'-')&&key.endsWith('-ground'))selection.add(key);
         frame();select(null);
       })));
+      if(draft?.plan){
+        let floor=false;
+        const toggle=button('Floor plan','',()=>{
+          floor=!floor;
+          if(floor)floorCard(c,draft.plan);else towerCard(c,draft);
+          toggle.textContent=floor?'Tower':'Floor plan';
+        });
+        const roll=button('Reroll rooms','',()=>run(async()=>{
+          const next={...op,room_seed:((op.room_seed??op.seed)+1)>>>0};
+          const updated=await api('/api/draft',{base_revision:batch.revision,ops:[next]});
+          if(ticket!==studyTicket||!updated.plan)return;
+          draft=updated;op.room_seed=next.room_seed;
+          floor=true;toggle.textContent='Tower';floorCard(c,updated.plan);
+          roll.textContent='Rooms · '+op.room_seed;
+        }));
+        const row=document.createElement('div');row.className='pane-head';
+        row.append(toggle,roll);
+        card.append(title,c,note,row,actions);box.append(card);continue;
+      }
       card.append(title,c,note,actions);box.append(card);
     }
   }catch(e){if(ticket===studyTicket)status.textContent=e.message}

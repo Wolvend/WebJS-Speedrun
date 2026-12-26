@@ -122,7 +122,7 @@ impl Recipe {
                             24 + if matches!(self.room, interiors::Room::Exterior) {
                                 0
                             } else {
-                                8
+                                14
                             }
                         }
                     };
@@ -304,31 +304,18 @@ pub fn build(p: &mut Project, r: Recipe) -> Result<()> {
             }
         }
         if !cheap && !f.roof && !matches!(r.room, interiors::Room::Exterior) {
-            for side in [-1., 1.] {
-                let x = side * 3.65;
-                let (width, h, d) = match r.room {
-                    interiors::Room::Bedroom => (1.7, 0.48, 2.1),
-                    interiors::Room::Shop | interiors::Room::Utility => (1., 1.1, 2.4),
-                    interiors::Room::Office => (1., 0.76, 1.8),
-                    _ => (1., 0.43, 2.),
-                };
-                put(
-                    "box",
-                    [x, 0.34 + h / 2., 0.],
-                    [width, h, d],
-                    0.,
-                    ["#87483a", "#66715b", "#b4835b"][f.variant % 3],
-                );
-                put(
-                    "box",
-                    [x + side * width * 0.46, 0.9, 0.],
-                    [0.14, 1.1, d],
-                    0.,
-                    "#b29976",
-                );
-                put("box", [x, 1.74, -1.86], [2.4, 2.8, 0.12], 0., "#927354");
-                put("box", [x, 3.07, 0.], [1.6, 0.1, 0.28], 0., "#ffc478");
+            // Intersect each partition with the faceted glazing line.
+            let mut end = 4.18;
+            for i in 0..4 {
+                let [a, b] = point(i, f.k);
+                let [c, d] = point(i + 1, f.k);
+                let x = 2.7 / 6.08;
+                if a <= x && x < c {
+                    end = 4.18 * (b + (d - b) * (x - a) / (c - a));
+                    break;
+                }
             }
+            circulation::fit(&mut nodes, r.room, f.variant, end);
         }
         define(p, key.clone(), nodes)?;
         let delta = rotate_y(
