@@ -1,0 +1,4 @@
+interface:
+  display_name: "Phanes Speedrun"
+  short_description: "Build and verify scenes in the Rust editor"
+  default_prompt: "Use $phanes-speedrun to build and inspect a compact editable scene."

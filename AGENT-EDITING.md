@@ -1,5 +1,7 @@
 # Agent editing
 
+Start with [Phanes Speedrun](skills/phanes-speedrun/SKILL.md). For geometry work use [Model Quality](skills/phanes-model-quality/SKILL.md) and its local catalog audit. For seed control, placement constraints and feedback use [Procedural Intelligence](skills/phanes-procedural-intelligence/SKILL.md).
+
 Inspect the catalog, inspect the scene revision, apply one small batch, then look at the viewport. Capture the same camera before and after a geometry change. Use small revisions for edits the user may want to compare or undo.
 
 With the editor running on port 8741:
@@ -28,7 +30,7 @@ On a stale revision, inspect the scene again and recompute the edit. On rejectio
 
 ## Low-cost visual review
 
-Use the installed `maker_look` MCP tool with the object ID and an optional expected revision. It returns one 912 × 232 JPEG of three-quarter, front and top views plus the exact transform, metre-space bounds and primitive count. It isolates the requested object and leaves the saved scene unchanged. Use a full viewport screenshot for environment or composition reviews. Call a vision model only after the deterministic inspection leaves a visual question.
+Use `maker_preview` with the object ID and view iso, front or top. Use `maker_inspect` for numeric details. It isolates the requested object and leaves the saved scene unchanged. Use a full viewport screenshot for environment or composition reviews. Call a vision model only after the deterministic inspection leaves a visual question.
 
 ## Cheap path for larger scenes
 

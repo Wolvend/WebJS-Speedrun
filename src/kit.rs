@@ -90,7 +90,23 @@ fn pattern(i: usize, p: &str, seed: u32) -> Result<builder::Definition> {
     } else {
         match p{
  "floor"=>a("box 0 .09 0 4 .18 4 A"),
- "roof"=>{a("box 0 .1 0 4 .2 4 B");if i<=5{a("row 1 box 0 .24 0 4 .08 4 0 0 0 C;beam -2 .24 1.93 0 1.55 1.93 2 .24 1.93 .13 B;beam -2 .24 -1.93 0 1.55 -1.93 2 .24 -1.93 .13 B;box 0 1.56 0 .16 .15 4 C")}else{a("pair box 1.92 .4 0 .16 .4 4 A;box 0 .4 1.92 3.68 .4 .16 A;box 0 .4 -1.92 3.68 .4 .16 A;box -.6 .55 0 1.2 .7 1.6 B;row 5 box -.6 .91 -.6 1 .04 .12 0 0 .3 C")}}
+ "roof"=>{
+    a("box 0 .1 0 4 .2 4 B");
+    a(match i{
+     0=>"box 0 .31 0 4 .22 4 A;row 9 box -1.8 .31 2 .18 .17 .18 .45 0 0 C",
+     1=>"pair box 1.89 .53 0 .22 .66 4 A;box 0 .53 1.89 3.56 .66 .22 A;box 0 .53 -1.89 3.56 .66 .22 A;row 5 box -1.76 1.09 1.86 .48 .46 .28 .88 0 0 A;row 5 box -1.76 1.09 -1.86 .48 .46 .28 .88 0 0 A;pair box 1.86 1.09 0 .28 .46 .6 A",
+     2=>"pair columns 1.74 .74 1.84 .32 1.08 .32 B;pair cone 1.74 1.78 1.84 .48 1 .48 C;posts 0 2.74 1.86 .07 .8 .07 B;sphere 0 3.14 1.86 .12 .12 .12 brass",
+     3=>"box 0 1.07 1.99 .13 1.74 .12 B;beam -1.1 .2 2 0 1.1 2 1.1 .2 2 .1 B;box .97 1.01 -.95 .49 1.62 .53 B;box .97 1.83 -.95 .61 .13 .62 C",
+     4=>"drum 0 .43 0 3.42 .46 3.42 A;sphere 0 .67 0 3.41 1.98 3.41 C;ring 8 posts 0 1.84 0 .075 .51 .075 .34 B;cone 0 2.24 0 .99 .32 .99 C;sphere 0 2.43 0 .12 .12 .12 brass",
+     5=>"pair box 1.28 1.09 -.77 .53 1.78 .61 A;pair box 1.28 1.98 -.77 .62 .15 .69 B;pair drum 1.28 2.2 -.77 .26 .34 .26 C;oculus 0 .83 2 .85 .85 .05 B;rim 0 .83 2.04 .82 .82 .07 C",
+     6=>"box 0 .46 0 4 .52 4 A;box 0 .92 0 3.1 .4 3.12 B;box 0 1.33 0 2.12 .42 2.24 A;box 0 1.72 0 1.1 .36 1.48 B;row 5 box -.44 1.33 1.58 .09 1.44 .17 .22 0 0 C;box 0 .67 1.99 4 .08 .09 C",
+     7=>"pair box 1.9 .38 0 .2 .36 4 B;row 3 drum -1.26 1.06 -1.43 .27 1.72 .27 1.26 0 0 B",
+     8=>"box -.55 .66 -.2 2.82 .92 3.4 A;box -.55 1.18 -.2 2.9 .12 3.52 B;box .42 .46 1.71 3.15 .52 .42 A;row 5 box -1.12 .81 1.52 .14 .35 .06 .29 0 0 B",
+     9=>"box 0 .27 1.89 4 .14 .22 A;box -.58 .91 -.37 2.65 1.42 2.64 B;pane -.58 .97 .97 2.48 1.11 .05 glass;box -.58 1.68 -.17 2.84 .12 3.2 A;row 6 box .99 .86 -1.5 .11 1.32 .14 0 0 .43 C",
+     10=>"box 0 .4 0 3.8 .4 3.8 B;box 0 .69 0 3.1 .18 3.1 A;drum 0 1 0 1.93 .48 1.93 B;drum 0 1.27 0 1.97 .07 1.97 C;drum 0 1.43 0 1.58 .25 1.58 A;ring 8 panels 0 1.21 0 .14 .87 .44 1.16 B;posts .52 2.19 0 .08 1.29 .08 C;posts .25 1.95 0 .06 .84 .06 B",
+     _=>"box -.58 .61 0 2.55 .82 2.83 A;row 5 box -.58 .68 1.43 2.2 .07 .07 0 .115 0 B;pipe 1.47 .2 -1.66 1.47 1.49 -1.66 1.47 1.49 .55 1.47 .2 .55 .19 B;drum -.91 1.79 -.35 .51 1.54 .51 B;drum -.91 2.49 -.35 .57 .09 .57 C"
+    })
+ }
  "stairs"=>a("row 16 box 0 .1 1.875 1.8 .2 .25 0 .2 -.25 A;pair posts .86 .65 1.85 .06 .9 .06 B;pair posts .86 3.65 -1.9 .06 .9 .06 B;beam -.86 1.1 1.85 -.86 4.1 -1.9 .07 B;beam .86 1.1 1.85 .86 4.1 -1.9 .07 B"),
  "rail"=>a("row 11 posts -1.92 .53 0 .05 1.06 .05 .384 0 0 B;box 0 1.08 0 4 .08 .1 C;box 0 .12 0 4 .08 .08 A"),
  "column"=>a("cylinder 0 .12 0 .68 .24 .68 A;posts 0 1.6 0 .42 2.72 .42 B;drum 0 3.08 0 .72 .24 .72 A;drum 0 2.91 0 .55 .1 .55 C"),
@@ -108,17 +124,74 @@ fn pattern(i: usize, p: &str, seed: u32) -> Result<builder::Definition> {
         .replace(" B", &format!(" {trim}"))
         .replace(" C", &format!(" {accent}"));
     let mut def = super::forge::compile_text(text)?;
-    if p == "roof" && i <= 5 {
-        for sign in [-1., 1.] {
+    if p == "roof" {
+        // Rotate triangular floor prisms into vertical gable ends, then cap the slope.
+        let mut part = |shape: &str, pos, size, rotation, color: &str| {
             def.nodes.push(builder::Node::free(
                 format!("pitch{}", def.nodes.len()),
-                "box".into(),
-                [2.41, 0.11, 4.],
-                [sign, 0.9, 0.],
-                [0., 0., -sign * 33.2],
-                wall.into(),
+                shape.into(),
+                size,
+                pos,
+                rotation,
+                color.into(),
                 0,
-            ));
+            ))
+        };
+        if matches!(i, 0 | 2 | 3 | 5) {
+            let h: f32 = match i {
+                0 => 0.65,
+                2 => 2.47,
+                3 => 1.77,
+                _ => 1.46,
+            };
+            let base = if i == 0 { 0.42 } else { 0.2 };
+            for (sign, shape) in [(-1., "miterln"), (1., "miterrn")] {
+                part(
+                    shape,
+                    [sign, base + h / 2., 0.],
+                    [2., 4., h],
+                    [-90., 0., 0.],
+                    wall,
+                );
+                part(
+                    "box",
+                    [sign, base + h / 2. + 0.05, 0.],
+                    [h.hypot(2.), 0.1, 4.05],
+                    [0., 0., -sign * h.atan2(2.).to_degrees()],
+                    if i == 3 { trim } else { accent },
+                );
+            }
+            part(
+                "box",
+                [0., base + h + 0.08, 0.],
+                [0.14, 0.12, 4.06],
+                [0.; 3],
+                trim,
+            );
+        } else if i == 7 {
+            for x in [-1., 1.] {
+                part(
+                    "miterln",
+                    [x, 0.72, 0.],
+                    [2., 4., 1.04],
+                    [-90., 0., 0.],
+                    wall,
+                );
+                part(
+                    "box",
+                    [x, 0.76, 0.],
+                    [2.25, 0.08, 4.],
+                    [0., 0., 27.47],
+                    trim,
+                );
+                part(
+                    "pane",
+                    [x + 0.995, 0.72, 0.],
+                    [0.025, 0.96, 3.8],
+                    [0.; 3],
+                    "#829da5",
+                );
+            }
         }
     }
     Ok(def)
@@ -297,7 +370,7 @@ fn all_modules() {
         for p in TYPES {
             for seed in [0, 1, 22] {
                 let d = pattern(i, p, seed).unwrap_or_else(|e| panic!("{i} {p} {e}"));
-                assert!(d.nodes.len() <= 32,"{i} {p} {}",d.nodes.len());
+                assert!(d.nodes.len() <= 32, "{i} {p} {}", d.nodes.len());
                 builder::resolve(&d, &Default::default(), 4).unwrap();
             }
         }

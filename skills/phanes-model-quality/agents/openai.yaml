@@ -1,0 +1,4 @@
+interface:
+  display_name: "Phanes Model Quality"
+  short_description: "Audit procedural models and improve their geometry"
+  default_prompt: "Use $phanes-model-quality to compare geometry, improve silhouettes and test part budgets."

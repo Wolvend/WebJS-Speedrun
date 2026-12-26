@@ -1,0 +1,4 @@
+interface:
+  display_name: "Phanes Procedural Intelligence"
+  short_description: "Design seeded generators and learn from user choices"
+  default_prompt: "Use $phanes-procedural-intelligence to turn a scene brief into controllable procedural variants."
