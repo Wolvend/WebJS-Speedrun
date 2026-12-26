@@ -1,6 +1,12 @@
-# WebJS Speedrun Maker
+# Phanes Speedrun
 
-A Rust-first scene engine and local Three.js editor for fast, observable AI modeling. Scenes have stable object IDs, revision-checked edit batches, persistent JSON, and undo/redo within a running session. The browser uses chunked instancing and only rebuilds batches changed by an edit. It runs offline after building.
+Build editable 3D worlds from short instructions. A local Rust engine generates the geometry and a Three.js editor renders it in the browser. The project runs offline after setup.
+
+## Start with a landscape
+
+In an empty project, enter `explore a lake between two cities` or choose **Build → Lake studies**. Compare two ranked plans and a wildcard. **Prefer** teaches a five-weight model which layouts you like. **Build** places a map without changing your preferences. Try `a lake between a village and a forest` to change the surroundings.
+
+Press **5** and choose **Procedural architecture → Loft · spiral core** to add twisting towers. Use the [virtual MCP guide](AGENT-EDITING.md) to estimate geometry costs and send revision-checked edits. Saved recipes, the `speedrun-maker` executable, the `webjs-maker` connection and the [GitHub URL](https://github.com/Wolvend/WebJS-Speedrun) remain compatible.
 
 ## Build your own models
 

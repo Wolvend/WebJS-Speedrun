@@ -1267,6 +1267,7 @@ function readState(){
   return {ready,revision,camera:cameraSlot,selected,selection:[...selection],stats,render:{drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles}};
 }
 window.speedrunMaker=Object.freeze({readState,capturePair,lookPacket,apply:change,undo:()=>perform('undo'),redo:()=>perform('redo'),command,select,frame,reload});
+window.phanesSpeedrun=window.speedrunMaker;
 window.webjsGame=window.speedrunMaker;
 new ResizeObserver(resize).observe(view);
 setInterval(async()=>{

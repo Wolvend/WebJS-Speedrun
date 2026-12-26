@@ -1,4 +1,4 @@
-# WebJS Speedrun Maker trust boundary
+# Phanes Speedrun trust boundary
 
 The native Maker MCP handles one virtual scene. The trusted host chooses its project file using the launch arguments. Model-facing arguments cannot choose the file, a different project, a URL, a provider, or a process. The catalog and all edits are typed operations in the Rust scene authority. Invalid operations, over-limit batches, stale revisions, and partial edits are rejected. The 1 MB message limit bounds incoming MCP payloads.
 

@@ -23,7 +23,7 @@ async function request(host,endpoint,payload){
 async function confirmed(entry){
   const host=origin(entry);
   const health=await request(host,'/api/health');
-  if(health.engine!=='speedrun-maker'||health.format!==1)throw Error('The listener did not identify as Speedrun Maker format 1.');
+  if(health.engine!=='speedrun-maker'||health.format!==1)throw Error('The listener did not identify as Phanes Speedrun format 1.');
   return host;
 }
 const bounded=(n,max,fallback)=>Math.min(Math.max(1,Number(n)||fallback),max);

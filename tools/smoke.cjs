@@ -56,7 +56,8 @@ async function stop(child){
     page.on('console',m=>{if(m.type()==='error')issues.push(m.text());});
     await page.goto(server.url);
     await page.waitForFunction(()=>window.speedrunMaker?.readState().ready);
-    assert.equal(await page.title(),'Speedrun Maker');
+    assert.equal(await page.title(),'Phanes Speedrun');
+    assert(await page.evaluate(()=>window.phanesSpeedrun===window.speedrunMaker));
     if(process.env.SPEEDRUN_HARDWARE==='1'){
       const gpu=await page.evaluate(()=>{
         const canvas=document.querySelector('#view canvas');

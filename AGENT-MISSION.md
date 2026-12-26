@@ -1,6 +1,6 @@
-# Speedrun Maker agent mission
+# Phanes Speedrun agent mission
 
-Use this prompt when assigning an AI agent work inside WebJS Speedrun Maker.
+Use this prompt when assigning an AI agent work inside Phanes Speedrun.
 
 ## Mission
 

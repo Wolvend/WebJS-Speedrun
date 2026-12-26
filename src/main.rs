@@ -864,10 +864,10 @@ fn run()->Result<()> {
                 if let Ok(mut state)=browser.lock(){handle(req,&mut state,&address,ushbar.as_deref());}
             }
         });
-        eprintln!("Speedrun Maker virtual scene http://{host}");
+        eprintln!("Phanes Speedrun virtual scene http://{host}");
         mcp::serve(scene,&host)
     } else {
-        println!("Speedrun Maker http://{host}");
+        println!("Phanes Speedrun http://{host}");
         io::stdout().flush().map_err(|e|e.to_string())?;
         for req in server.incoming_requests(){handle(req,&mut state,&host,ushbar.as_deref());}
         Ok(())

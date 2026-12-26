@@ -1,4 +1,4 @@
-# 50 improvements for WebJS Speedrun Maker
+# 50 improvements for Phanes Speedrun
 
 The items below are proposed work. Each has a check that can tell us whether it helped. Start with the fixture ledger (1 and 31), the semantic socket path (11 and 12), and revision-bound evidence (41 and 42).
 

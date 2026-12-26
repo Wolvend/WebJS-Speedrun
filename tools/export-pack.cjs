@@ -17,7 +17,7 @@ const aligned = size => Math.ceil(size / 4) * 4;
 
 function makeGlb(model) {
   const gltf = {
-    asset: { version: '2.0', generator: 'WebJS Speedrun Maker' },
+    asset: { version: '2.0', generator: 'Phanes Speedrun' },
     scene: 0,
     scenes: [{ name: model.name, nodes: [] }],
     nodes: [],

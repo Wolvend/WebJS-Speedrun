@@ -1,4 +1,4 @@
-# WebJS Speedrun Maker | Implementation prompt
+# Phanes Speedrun | Implementation prompt
 
 ## Mission
 

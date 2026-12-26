@@ -1,4 +1,4 @@
-# WebJS Speedrun • 100 proposed procedural tools
+# Phanes Speedrun • 100 proposed procedural tools
 
 ## First five builds
 
