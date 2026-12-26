@@ -41,7 +41,7 @@ async function stop(child){
     server=await start(project);
     const startState=await maker.inspect({entry:server.url});
     const cat=await maker.catalog({entry:server.url});
-    assert.equal(cat.total,104);
+    assert.equal(cat.total,110);
     assert(startState.total>12);
     const {chromium}=browserModule();
     browser=await chromium.launch({
@@ -83,9 +83,29 @@ async function stop(child){
     await page.waitForFunction(()=>document.querySelector('.asset b')?.textContent.toLowerCase().includes('condenser'));
     await page.waitForFunction(()=>document.querySelector('.asset img')?.naturalWidth===112);
     await page.selectOption('#quality','eco');
+    const detailCheck=()=>page.evaluate(()=> {
+      function count(z){
+        camera.position.set(0,8,z);camera.lookAt(target);adaptDetail();
+        let total=0;
+        for(const mesh of meshes.values()){
+          total+=mesh.count;
+          if(new Set(mesh.userData.ids.slice(0,mesh.count)).size!==new Set(mesh.userData.ids).size)throw Error('LOD removed whole object');
+        }
+        return total;
+      }
+      const original=camera.position.clone();
+      const counts=[count(-20),count(-700)];
+      camera.position.copy(original);render();
+      return counts;
+    });
+    const ecoCounts=await detailCheck();
+    assert(ecoCounts[0]>ecoCounts[1]);
     const ecoWidth=await page.locator('#view canvas').evaluate(canvas=>canvas.width);
     await page.selectOption('#quality','high');
     assert(await page.locator('#view canvas').evaluate(canvas=>canvas.width)>ecoWidth);
+    const highCounts=await detailCheck();
+    assert.equal(highCounts[0],highCounts[1]);
+    console.log('Near / far instance counts',{ecoCounts,highCounts});
     await page.selectOption('#quality','auto');
     await page.locator('#library-search').fill('condenser');
     assert.equal(await page.locator('#asset-list button').count(),2);

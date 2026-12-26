@@ -108,3 +108,29 @@ Quality can be eco, auto or high. Eco skips weathering, shading bevels, shadows
 and reflections. Apartment stacks use 12 cached layouts selected by object ID.
 Existing projects retain their transforms but apartment silhouettes and bounds
 change, so check clearance around balconies and rooftop structures.
+
+## Benchmark Lab and procedural worlds
+
+Open **View → Benchmark Lab** to compare three strategies at a fixed resolution. The lab holds 1,000,000 deterministic lot records (two bytes each, coordinates implicit), separate from the editable project. The full scan tests every lot for distance. The indexed pass visits an 87 × 87 window with identical geometry. Adaptive also simplifies distant buildings. Each mode uses distance and frustum rejection. The lab checks visible counts and ID hashes for each pose. These are synchronized measurements with a one-pixel GPU readback, not FPS guarantees. Lab memory also includes geometry, the browser and GPU.
+
+Use Chrome and Playwright for the browser comparison. Set SPEEDRUN_HARDWARE=1 for hardware or omit it for SwiftShader. Pass an optional previous report as the final argument to check median and p95 budgets on matching scenes. Run on idle hardware. The compiler comparison uses two prebuilt release executables and reports process peak working sets on Windows.
+
+```powershell
+node tools/lab.cjs http://127.0.0.1:PORT artifacts/check artifacts/baseline.json
+./tools/compare.ps1 path/to/old.exe path/to/new.exe
+node tools/export-pack.cjs target/release/speedrun-maker.exe artifacts/new-pack
+```
+
+The exported model pack contains GLBs with editable JSON part recipes. It captures static catalog models, not viewport shaders, per-scene height fields, camera controls or the procedural generators themselves.
+
+### Generate editable regions
+
+In an empty editor, enter `generate village 42 8 5` (layout, seed, cells per side, relief in meters). In the virtual MCP use maker_edit with dry_run, view and the current base_revision. Set dry_run to false after inspecting the preview.
+
+```json
+{"base_revision":0,"dry_run":true,"view":"iso","ops":[{"op":"generate","layout":"forest","origin":[0,0,0],"id":"grove","seed":42,"cells":10,"density":0.85,"spacing":6,"relief":4,"heightmap":[0,2,4,1],"palette":["small-tree","shrub","palm"]}]}
+```
+
+Layouts are village, city, megacity, forest and scatter. A palette can contain up to 32 built-in IDs, including repeated IDs to weight choices. Each region uses a unique prefix and produces individually editable objects and a 33 × 33 vertex terrain. Supply a flat row-major square elevation array from 2 × 2 to 65 × 65 in meters. The generator resamples it, adds procedural relief, then levels small urban sites on layouts up to 16 cells across. CPU previews approximate the surface. Road markings follow a regular grid. Placement checks spacing within the generated region, not existing objects. Use non-overlapping origins. The normal scene budget still applies, so start with 6–10 cells and dry-run larger requests.
+
+See [100 development ideas](WORLD-ROADMAP.md).

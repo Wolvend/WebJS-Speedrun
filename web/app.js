@@ -98,7 +98,7 @@ standard.onBeforeCompile=shader=>{
   `+shader.fragmentShader.replace('#include <color_fragment>',`
     #include <color_fragment>
     if(mirrorPass && (abs(surface+1.)<.25 || worldPoint.y<waterY)) discard;
-    if(detail && surface< -1.5){
+    if(detail && abs(surface+2.)<.25){
       vec3 edge=(.5-abs(boxPos))*boxSize;
       float seam=max(min(edge.x,edge.y),min(max(edge.x,edge.y),edge.z));
       float u=dot(worldPoint.xz,vec2(.83,1.17));
@@ -106,11 +106,21 @@ standard.onBeforeCompile=shader=>{
       float stain=pow(streak,3.)*(.5+.5*sin(worldPoint.y*1.7+u));
       diffuseColor.rgb*=1.-.21*stain-.24*exp(-seam*10.);
     }
+    if(surface< -9.){
+      vec2 site=(boxPos.xz+.5)*(-surface-10.);
+      vec2 lane=abs(mod(site-vec2(3.5,2.5)+vec2(3.,2.5),vec2(6.,5.))-vec2(3.,2.5));
+      float edge=min(lane.x,lane.y);
+      float aa=max(fwidth(edge),.002);
+      vec3 paving=vec3(.16,.166,.153);
+      if(edge<.26) paving=vec3(.056,.064,.069);
+      if(edge<.013 && max(lane.x,lane.y)>.3 && fract(4.*max(lane.x,lane.y))<.55) paving=vec3(.58,.49,.29);
+      diffuseColor.rgb=mix(paving,diffuseColor.rgb,smoothstep(.35-aa,.35+aa,edge));
+    }
     if(surface>0.) diffuseColor.rgb*=vec3(.35,.53,.72);
   `).replace('#include <normal_fragment_begin>',`
     #include <normal_fragment_begin>
     // Round the shading at panel edges without adding tessellation.
-    if(detail && surface< -1.5){
+    if(detail && abs(surface+2.)<.25){
       vec3 d=(.5-abs(boxPos))*boxSize;
       float inset=max(min(d.x,d.y),min(max(d.x,d.y),d.z));
       vec3 dx=dFdx(vViewPosition),dy=dFdy(vViewPosition);
@@ -197,7 +207,27 @@ let cameraSlot='overlook';
 let ready=false,pendingEdits=0,polling=false;
 
 function msg(s){$('status').textContent=s;}
+// Keep a single draw per batch. The prefix contains each object's largest
+// primitive, followed by detail in decreasing size. Never remove an object.
+function adaptDetail(){
+  const unitsPerPixel=2*Math.tan(camera.fov*degrees*.5)/Math.max(1,renderer.domElement.height);
+  for(const mesh of meshes.values()){
+    const sizes=mesh.userData.sizes;
+    let lo=0,hi=sizes.length;
+    if(quality==='eco' && !drag && !handleDrag){
+      const sphere=mesh.boundingSphere;
+      const cutoff=Math.max(0,camera.position.distanceTo(sphere.center)-sphere.radius)*unitsPerPixel*2;
+      while(lo<hi){
+        const mid=(lo+hi)>>>1;
+        if(sizes[mid]>=cutoff)lo=mid+1;else hi=mid;
+      }
+      mesh.count=lo;
+    }else mesh.count=hi;
+  }
+}
 function render(){
+  scene.fog.density=Math.min(.016,.43/Math.max(1,camera.position.distanceTo(target)));
+  adaptDetail();
   camera.lookAt(target);
   if(!scene.overrideMaterial)reflectCanal();
   renderer.render(scene,camera);
@@ -226,12 +256,33 @@ function applyBatch(key,batch){
 }
 function buildMesh(batch,material){
 
-  const mesh=new THREE.InstancedMesh(geometries[batch.shape],material,batch.instances.length);
+  let geometry=geometries[batch.shape];
+  if(batch.heights){
+    geometry=new THREE.PlaneGeometry(1,1,32,32);
+    geometry.rotateX(-Math.PI/2);
+    const positions=geometry.attributes.position;
+    batch.heights.forEach((y,i)=>positions.setY(i,y));
+    geometry.computeVertexNormals();
+  }
+  const mesh=new THREE.InstancedMesh(geometry,material,batch.instances.length);
   const finish=material===standard?new Float32Array(mesh.count):null;
   let waterY;
   const ids=[];
   const color=new THREE.Color();
-  batch.instances.forEach((o,i)=>{
+  const sizes=new Float32Array(mesh.count);
+  let instances=batch.instances;
+  if(finish){
+    const largest=new Map();
+    const order=instances.map(o=>{
+      const size=Math.max(...o.s);
+      const entry={o,size};
+      if(!largest.has(o.id)||largest.get(o.id).size<size)largest.set(o.id,entry);
+      return entry;
+    });
+    for(const entry of largest.values())entry.size=Infinity;
+    instances=order.sort((a,b)=>b.size-a.size).map(({o,size},i)=>{sizes[i]=size;return o;});
+  }
+  instances.forEach((o,i)=>{
     matrices.position.fromArray(o.p);
     matrices.scale.fromArray(o.s);
     euler.set(o.r[0]*degrees,o.r[1]*degrees,o.r[2]*degrees,'XYZ');
@@ -242,21 +293,22 @@ function buildMesh(batch,material){
     mesh.setMatrixAt(i,matrices.matrix);mesh.setColorAt(i,color.set(o.color));
     if(finish){
       const type=objects[o.id]?.prefab;
-      if(type==='water-plane' && !o.r[0] && !o.r[2]){
+      if(batch.heights && objects[o.id]?.streets)finish[i]=-10-objects[o.id].streets;
+      else if(type==='water-plane' && !o.r[0] && !o.r[2]){
         finish[i]=-1;waterY=o.p[1]+o.s[1]/2;
       }else if((type==='apartment-stack'||type==='twin-tower') && o.color==='#5e8a9a'){
         const n=Math.sin(o.p[0]*12.99+o.p[1]*78.23+o.p[2]*41.7)*43758.54;
         finish[i]=.5+Math.max(0,n-Math.floor(n)-.7)*5;
       }else if(o.color==='#ffc478')finish[i]=1.6;
-      else if(batch.shape==='box' && Math.min(...o.s)>.09 && Math.max(...o.s)>1)finish[i]=-2;
+      else if(!batch.heights && batch.shape==='box' && Math.min(...o.s)>.09 && Math.max(...o.s)>1)finish[i]=-2;
     }
     ids.push(o.id);
   });
   if(finish){
-    mesh.geometry=mesh.geometry.clone();
+    if(!batch.heights)mesh.geometry=mesh.geometry.clone();
     mesh.geometry.setAttribute('finish',new THREE.InstancedBufferAttribute(finish,1));
   }
-  mesh.userData={waterY,signature:batch.signature,ids,instances:batch.instances};
+  mesh.userData={terrain:!!batch.heights,waterY,signature:batch.signature,ids,instances,sizes};
   mesh.computeBoundingSphere();
   return mesh;
 }
@@ -348,6 +400,10 @@ function boundsOf(id){
   for(let i=0;i<8;i++){
     const [x,y,z]=[0,1,2].map(k=>(i&(1<<k)?model.bounds.max[k]:model.bounds.min[k])*o.scale);
     box.expandByPoint(new THREE.Vector3(c*x+s*z+o.position[0],y+o.position[1],c*z-s*x+o.position[2]));
+  }
+  if(o.heights?.length){
+    box.min.y=o.position[1]+Math.min(...o.heights)*o.scale;
+    box.max.y=o.position[1]+Math.max(...o.heights)*o.scale;
   }
   selectedBounds.set(id,box);return box;
 }
@@ -448,7 +504,7 @@ function frame(){
   const next=box.getCenter(new THREE.Vector3());
   const span=Math.max(...box.getSize(new THREE.Vector3()).toArray(),1);
   const dir=camera.position.clone().sub(target).normalize();
-  target.copy(next);camera.position.copy(next).addScaledVector(dir,span*2.2);
+  target.copy(next);camera.position.copy(next).addScaledVector(dir,span*1.55);
   invalidate();
 }
 function choose(id){
@@ -517,6 +573,12 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='generate'){
+    const [layout='village',seed='42',cells='8',relief='5']=args;
+    const id=unique(layout);
+    await change([{op:'generate',id,layout,origin:[target.x,0,target.z],seed:Number(seed),cells:Number(cells),relief:Number(relief)}]);
+    select(id+'-ground');frame();return;
+  }
   if(verb==='place'){
     choose(modelId(args.join(' ').replace(/^(a|an|the) /,'')));return;
   }
@@ -909,6 +971,7 @@ function clearDraft(){
   $('commit-draft').disabled=true;
   for(const mesh of [...previewGroup.children]){
     mesh.removeFromParent();
+    if(mesh.userData.terrain)mesh.geometry.dispose();
     mesh.dispose();
   }
   invalidate();
@@ -1055,6 +1118,7 @@ const actions={
     ['Frame selection',frame,()=>!selected],
     ['Model library',()=>togglePane('hide-left')],
     ['Inspector',()=>togglePane('hide-right')],
+    ['Benchmark Lab',()=>window.open('/lab','_blank','noopener')],
     ['Focus mode',()=>document.body.classList.toggle('focused')],
     ['AI view',()=>$('ai-open').click()]
   ]

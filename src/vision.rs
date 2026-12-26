@@ -122,11 +122,30 @@ fn render(
     let mut hi = [f32::NEG_INFINITY; 2];
     let mut sources = Vec::with_capacity(objects.len());
     for o in objects {
-        sources.push((*o, facade::model(o)?));
+        let parts = if o.heights.is_empty() {
+            std::borrow::Cow::Borrowed(facade::model(o)?.parts.as_slice())
+        } else {
+            // Compact CPU preview of the terrain. The GPU uses the full triangular grid.
+            let mut tiles = Vec::with_capacity(256);
+            for z in 0..16 {
+                for x in 0..16 {
+                    let y = o.heights[(z * 2 + 1) * 33 + x * 2 + 1];
+                    tiles.push(Part {
+                        shape: "box".into(),
+                        p: [(x as f32 - 7.5) * 6.25, y, (z as f32 - 7.5) * 6.25],
+                        s: [6.25, 0.05, 6.25],
+                        r: [0.; 3],
+                        color: "#69794e".into(),
+                    });
+                }
+            }
+            std::borrow::Cow::Owned(tiles)
+        };
+        sources.push((*o, parts));
     }
     let blocks = || {
         sources.iter().enumerate().flat_map(|(owner, (o, model))| {
-            model.parts.iter().map(move |part| {
+            model.iter().map(move |part| {
                 let center = view.project(world_center(o, part));
                 let axes = std::array::from_fn(|axis| {
                     let mut v = [0.; 3];

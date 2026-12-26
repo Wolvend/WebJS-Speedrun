@@ -11,6 +11,14 @@ mod mcp;
 mod vision;
 mod district;
 mod facade;
+mod compiler;
+mod detail;
+mod props;
+mod architecture;
+mod people;
+mod world;
+mod neighborhood;
+use compiler::compile;
 
 const MAX_OBJECTS: usize = 12_000;
 const MAX_PARTS: usize = 120_000;
@@ -29,7 +37,11 @@ fn catalog() -> &'static [Prefab] {
     static CATALOG: OnceLock<Vec<Prefab>> = OnceLock::new();
     CATALOG.get_or_init(|| {
         let mut models:Vec<Prefab>=serde_json::from_str(include_str!("catalog.json")).expect("built-in catalog");
+        for model in &mut models {detail::refine(model);}
         models.extend(district::models());
+        for model in &mut models {props::refine(model);architecture::refine(model);people::refine(model);}
+        models.extend(neighborhood::models());
+        models.push(world::terrain());
         models
     })
 }
@@ -48,10 +60,12 @@ struct Object {
     #[serde(default)] yaw: f32,
     #[serde(default = "unit")] scale: f32,
     #[serde(default)] color: Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")] streets:Option<usize>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] heights:Vec<f32>,
 }
 impl Object {
     fn new(id: &str, name: &str, position: V) -> Self {
-        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None }
+        Self { id:id.into(), prefab:name.into(), position, yaw:0., scale:1., color:None, streets:None, heights:vec![] }
     }
 }
 
@@ -118,6 +132,7 @@ struct AtRevision { base_revision: u64 }
 #[derive(Debug, Deserialize)]
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
+    Generate(world::Recipe),
     Transform {
         #[serde(default)] ids: Vec<String>,
         prefix: Option<String>,
@@ -160,6 +175,11 @@ fn validate_objects(objects:&Objects)->Result<usize> {
         if !valid_id(key)||key!=&o.id {return Err("IDs must be unique, short, and alphanumeric with - or _".into());}
         if !o.position.iter().all(|x|range(*x,-32768.,32768.)) || !range(o.yaw,-36000.,36000.) || !range(o.scale,0.02,100.) {return Err(format!("Invalid transform for {key}"));}
         if o.color.as_deref().is_some_and(|s|!valid_color(s)){return Err(format!("Invalid hex color for {key}"));}
+        if o.streets.is_some_and(|n|o.heights.is_empty()||!(1..=48).contains(&n)){return Err("Invalid street grid".into());}
+        if !o.heights.is_empty(){
+            if o.prefab!="terrain-patch"||o.heights.len()!=1089||o.heights.iter().any(|h|!range(*h,-65536.,65536.)){return Err("Invalid terrain patch".into());}
+            parts+=1089;
+        }
         parts+=facade::model(o)?.parts.len();
         if parts>MAX_PARTS {return Err(format!("Primitive limit {MAX_PARTS}"));}
     }
@@ -189,6 +209,10 @@ fn bounds(o:&Object)->Result<(V,V)> {
                 let q=center[i]+v[i]; lo[i]=lo[i].min(q); hi[i]=hi[i].max(q);
             }
         }
+    }
+    if !o.heights.is_empty(){
+        lo[1]=o.position[1]+o.scale*o.heights.iter().copied().fold(f32::INFINITY,f32::min);
+        hi[1]=o.position[1]+o.scale*o.heights.iter().copied().fold(f32::NEG_INFINITY,f32::max);
     }
     Ok((lo,hi))
 }
@@ -278,6 +302,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
                 } else {(tmin[i]+tmax[i]-omin[i]-omax[i])*0.5};
             }
         }
+        Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
         Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
@@ -285,12 +310,13 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
 }
 
 #[derive(Debug, Serialize)]
-struct Instance { id:String, p:V, s:V, r:V, yaw:f32, color:String }
+struct Instance { id:std::sync::Arc<str>, p:V, s:V, r:V, yaw:f32, color:String }
 #[derive(Debug, Serialize)]
 struct Batch {
     signature: String,
     shape: String,
     instances: Vec<Instance>,
+    #[serde(skip_serializing_if="Vec::is_empty")] heights:Vec<f32>,
     #[serde(skip)]
     chunk: Chunk,
 }
@@ -301,38 +327,6 @@ fn object_chunk(object: &Object) -> Chunk {
     ((object.position[0] / CHUNK).floor() as i32, (object.position[2] / CHUNK).floor() as i32)
 }
 
-fn compile(objects: &Objects, dirty: Option<&BTreeSet<Chunk>>) -> Result<Batches> {
-    let mut batches = Batches::new();
-    for o in objects.values() {
-        let chunk = object_chunk(o);
-        if dirty.is_some_and(|chunks| !chunks.contains(&chunk)) {
-            continue;
-        }
-        let (x, z) = chunk;
-        for p in &facade::model(o)?.parts {
-            let key = format!("{x}/{z}/{}", p.shape);
-            let b = batches.entry(key).or_insert_with(|| Batch {
-                signature: String::new(),
-                shape: p.shape.clone(),
-                instances: Vec::new(),
-                chunk,
-            });
-            b.instances.push(Instance {
-                id: o.id.clone(), p: world_center(o, p), s: p.s.map(|q| q * o.scale), r: p.r,
-                yaw: o.yaw, color: o.color.clone().unwrap_or_else(|| p.color.clone()),
-            });
-        }
-    }
-    for b in batches.values_mut(){
-        let mut h=DefaultHasher::new();
-        for i in &b.instances{
-            i.id.hash(&mut h); i.color.hash(&mut h);
-            for x in i.p.into_iter().chain(i.s).chain(i.r).chain([i.yaw]){x.to_bits().hash(&mut h);}
-        }
-        b.signature=format!("{:016x}",h.finish());
-    }
-    Ok(batches)
-}
 fn save_project(path:&Path,project:&Project)->Result<()> {
     let tmp=path.with_extension(format!("{}.tmp",std::process::id()));
     let result=(||->io::Result<()>{
@@ -480,6 +474,9 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
     if req.method()==&Method::Get{
         let asset:Option<(&str,&[u8])>=match url.as_str(){
             "/"=>Some(("text/html; charset=utf-8",include_bytes!("../web/index.html"))),
+            "/lab"=>Some(("text/html; charset=utf-8",include_bytes!("../web/lab.html"))),
+            "/waterfront.js"=>Some(("text/javascript; charset=utf-8",include_bytes!("../web/waterfront.js"))),
+            "/lab.js"=>Some(("text/javascript; charset=utf-8",include_bytes!("../web/lab.js"))),
             "/app.js"=>Some(("text/javascript; charset=utf-8",include_bytes!("../web/app.js"))),
             "/style.css"=>Some(("text/css; charset=utf-8",include_bytes!("../web/style.css"))),
             "/vendor/three.min.js"=>Some(("text/javascript; charset=utf-8",include_bytes!("../web/vendor/three.min.js"))),
@@ -488,6 +485,7 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
         };
         if let Some((mime,data))=asset{respond(req,200,mime,data.to_vec());return;}
         match url.as_str(){
+            "/api/lab/city"=>respond(req,200,"application/octet-stream",compiler::city()),
             "/api/health"=>json_response(req,200,json!({"engine":"speedrun-maker","format":1,"revision":state.project.revision})),
             "/api/scene"=>json_response(req,200,state.snapshot()),
             "/api/project"=>json_response(req,200,serde_json::to_value(&state.project).unwrap()),
@@ -646,6 +644,13 @@ fn run()->Result<()> {
         match arg.as_str(){
             "--port"=>port=args.next().ok_or("Missing port")?.parse().map_err(|_|"Invalid port")?,
             "--project"=>{path=PathBuf::from(args.next().ok_or("Missing project path")?);project_set=true;}
+            "--catalog-json"=>{
+                let mut entries=Vec::new();
+                for item in catalog(){
+                    entries.push(facade::model(&Object::new("thumbnail",&item.id,[0.;3]))?);
+                }
+                return serde_json::to_writer(io::stdout().lock(),&entries).map_err(|e|e.to_string());
+            }
             "--benchmark"=>return benchmark(),
             "--empty"=>empty=true,
             "--mcp"=>virtual_mcp=true,
@@ -689,7 +694,7 @@ mod tests{
     use super::*;
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
-        assert_eq!(catalog().len(),104);
+        assert_eq!(catalog().len(),110);
         for (id,kit) in library::kits(){
             assert!(!kit.members.is_empty());
             let mut project=Project::empty();
