@@ -17,8 +17,24 @@ const ocean=process.argv[3]==='coast';
  const a=p.objects['line-tram'].yaw*Math.PI/180;
  assert.equal(Object.values(p.objects).filter(o=>o.prefab==='quay-apron').length,ocean?2:0);
  assert.equal(Object.values(p.objects).filter(o=>o.prefab==='line-freighter').length,ocean?2:0);
+ // Count prominent samples on a common 20 m lattice, including shared tile edges.
  const terrain=Object.values(p.objects).filter(o=>o.heights);
  console.log('terrain tiles',terrain.length,'peak metres',Math.max(...terrain.map(o=>Math.max(...o.heights)*o.scale)));
+ if(ocean){
+   const g=new Map();
+   for(const o of terrain){
+     const n=Math.sqrt(o.heights.length),step=100*o.scale/(n-1);
+     o.heights.forEach((v,i)=>{
+       const x=Math.round(o.position[0]+(i%n-(n-1)/2)*step);
+       const z=Math.round(o.position[2]+(Math.floor(i/n)-(n-1)/2)*step);
+       if(x%20===0&&z%20===0)g.set(x+z*10000,v*o.scale);
+     });
+   }
+   const offsets=[1,-1,10000,-10000,10001,-10001,9999,-9999];
+   const spikes=[...g].filter(([pos,h])=>h>300&&offsets.every(d=>h>8+(g.get(pos+40*d)??Infinity))).length;
+   console.log('Isolated high samples',spikes);
+   assert(spikes<25,'Seed 42 peak prominence regression');
+ }
  await page.click('#motion-open',{force:true});
  await page.waitForFunction(()=>+document.querySelector('#motion-frame').max>500);
  for(const [name,eye,target] of [

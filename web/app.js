@@ -209,6 +209,13 @@ standard.onBeforeCompile=shader=>{
           float face=smoothstep(.04,.29,steepness+.10*seam+.08*broad);
           m=mix(m,seam+.4*grit,face);
           vec3 rock=mix(vec3(.065,.062,.055),vec3(.36,.32,.265),clamp(.44+.52*broad+.42*seam+.28*grit,0.,1.));
+          if(detail){
+            float fold=volumeNoise(worldPoint*vec3(.009,.004,.009));
+            float bed=dot(worldPoint,vec3(.034,.136,-.025))+fold*4.+broad*.44;
+            float band=volumeNoise(vec3(stone.xz*.021,bed));
+            float fissure=volumeNoise(stone*vec3(.113,.018,.094)+fold);
+            rock*=clamp(1.+.68*band+.36*fold-.54*smoothstep(.12,.48,fissure),.42,1.44);
+          }
           float level=(worldPoint.y-climate.y)*climate.z;
           if(climate.x==2.){
             soil=mix(vec3(.31,.155,.065),vec3(.66,.43,.21),clamp(.55+.48*m,0.,1.));

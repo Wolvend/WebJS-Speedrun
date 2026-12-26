@@ -42,6 +42,132 @@ fn smooth(t: f32) -> f32 {
 fn sample(map: &[f32], x: f32, z: f32) -> f32 {
     world::sample(map, 65, x / 640. + 0.5, z / 640. + 0.5)
 }
+// Interpolate a seeded lattice in a rotated frame to avoid repeating axis-aligned folds.
+fn field2(x: f32, z: f32, seed: u32) -> f32 {
+    let (u, v) = (0.8 * x - 0.6 * z, 0.6 * x + 0.8 * z);
+    let a = u.floor() as i32;
+    let b = v.floor() as i32;
+    let h = |i: i32, j: i32| {
+        2. * noise(seed ^ (i as u32).wrapping_mul(0x9e3779b9) ^ (j as u32).wrapping_mul(0x85ebca6b))
+            - 1.
+    };
+    let t = smooth(u - a as f32);
+    let q = smooth(v - b as f32);
+    let row = |j| h(a, j) * (1. - t) + h(a + 1, j) * t;
+    row(b) * (1. - q) + row(b + 1) * q
+}
+// A long uplift belt, dissected by meandering transverse valleys and their side spurs.
+fn massif(a: f32, b: f32, seed: u32) -> f32 {
+    let n = |k: f32, s| field2(a * k, b * k, seed ^ s);
+    let warp = 0.29 * n(1.25, 41) + 0.085 * n(3.5, 61) + 0.026 * n(8., 17);
+    let u = a + warp + 0.22 * b;
+    let v = b + 0.34 * n(0.94, 27) + 0.09 * n(3., 25);
+    let belt = (1. - ((v - 2.05 + 0.22 * a) * 0.89).abs()).clamp(0., 1.);
+    let trough = field2(u * 1.05, v * 0.63, seed ^ 149).abs();
+    let shoulder = smooth(trough / 0.44);
+    let mut weight = 1.;
+    let mut amplitude = 0.294;
+    let mut crest = 0.;
+    let (mut x, mut z) = (u * 1.65, v * 1.35);
+    for octave in 0..5 {
+        let v = field2(x, z, seed ^ (79 + octave * 37));
+        // Broad crests instead of a cusp at every noise zero crossing.
+        let ridge = (1. - v * v).max(0.).powi(3);
+        crest += weight * amplitude * ridge;
+        weight = (ridge * 1.6).min(1.);
+        amplitude *= 0.46;
+        (x, z) = (1.71 * x + 1.04 * z, 1.71 * z - 1.04 * x);
+    }
+    (0.09
+        + 0.21 * belt
+        + 0.13 * n(0.95, 1)
+        + (0.23 + crest) * (0.34 + 0.66 * shoulder)
+        + 0.023 * n(12., 12))
+    .max(0.06)
+}
+// Split runoff among downhill neighbours, then transport loose material down oversteep faces.
+fn erode(grid: &mut [f32], w: usize, cell: f32, passes: usize, locked: impl Fn(usize) -> bool) {
+    let len = grid.len();
+    let fixed = |i: usize| i < w || i >= len - w || i % w == 0 || i % w == w - 1 || locked(i);
+    let mut order: Vec<_> = (0..grid.len()).filter(|&i| !fixed(i)).collect();
+    // Lower only convex outliers above opposing slopes. Preserve saddles, channels and shorelines.
+    let mut old = grid.to_vec();
+    for radius in [4, 3, 2, 1] {
+        old.copy_from_slice(grid);
+        let r = radius;
+        for &i in &order {
+            if i % w < r || i % w + r >= w || i < w * r || i + w * r >= len || old[i] < cell * 2. {
+                continue;
+            }
+            let mut relief = [r, r * w, r * (w + 1), r * (w - 1)]
+                .map(|step| old[i] - old[i - step].max(old[i + step]));
+            relief.sort_unstable_by(f32::total_cmp);
+            let cap = cell * (r as f32) * 0.19;
+            grid[i] -= (relief[2] - cap).max(0.) * 0.68;
+        }
+    }
+    let mut flow = vec![1f32; grid.len()];
+    let mut change = vec![0f32; grid.len()];
+    for _ in 0..passes {
+        order.sort_unstable_by(|&a, &b| grid[b].total_cmp(&grid[a]));
+        flow.fill(1.);
+        change.fill(0.);
+        for &i in &order {
+            if grid[i] <= 5. {
+                continue;
+            }
+            let mut sum = 0.;
+            let mut steep = 0f32;
+            let mut weights = [(0usize, 0.); 8];
+            for (slot, k) in weights.iter_mut().zip([
+                i - w - 1,
+                i - w,
+                i - w + 1,
+                i - 1,
+                i + 1,
+                i + w - 1,
+                i + w,
+                i + w + 1,
+            ]) {
+                let d = if i.abs_diff(k) == 1 || i.abs_diff(k) == w {
+                    1.
+                } else {
+                    std::f32::consts::SQRT_2
+                };
+                let dh = (grid[i] - grid[k]).max(0.);
+                let slope = dh / d;
+                steep = steep.max(slope);
+                let weight = slope * slope * slope;
+                sum += weight;
+                *slot = (k, weight);
+                if !fixed(k) && grid[k] > 5. {
+                    let slip = (dh - cell * 1.05 * d).max(0.) * 0.035;
+                    change[i] -= slip;
+                    change[k] += slip;
+                }
+            }
+            if sum > 0. {
+                let concentrated = (flow[i] - 1.).max(0.);
+                let incision = (0.012 + concentrated * 0.023).min(0.31) * steep;
+                change[i] -= incision;
+                for (k, weight) in weights {
+                    if weight > 0. {
+                        let share = weight / sum;
+                        flow[k] += flow[i] * share;
+                        if !fixed(k) && grid[k] > 5. {
+                            change[k] += incision * share * 0.18;
+                        }
+                    }
+                }
+            }
+        }
+        for &i in &order {
+            if grid[i] > 5. {
+                grid[i] = (grid[i] + change[i]).max(5.);
+            }
+        }
+    }
+}
 impl Request {
     fn land(&self) -> Vec<f32> {
         let phase = noise(self.seed) * 6.28;
@@ -57,15 +183,8 @@ impl Request {
                     + 0.027 * wave(0.1);
                 let bank = ((shore - 1.) * 27.).clamp(-12., 4.);
                 let rim = ((z.abs() - 108. + 24. * wave(0.023)) / 170.).max((x.abs() - 263.) / 88.);
-                let folds = 0.66
-                    + 0.3 * wave(0.025)
-                    + 0.19 * wave(0.052)
-                    + 0.12 * wave(0.099)
-                    + 0.06 * wave(0.21);
-                // Warp ridge crests at several scales before routing runoff.
-                let warped = x + 17. * wave(0.034) + 8. * wave(0.069);
-                let ridge = 1. - (warped * 0.041 + z * 0.018 + phase).sin().abs();
-                let rock = self.relief * smooth(rim) * (folds * 0.84 + 0.29 * ridge);
+                let folds = massif(x / 235., z / 285. + 0.9, self.seed ^ 135);
+                let rock = self.relief * smooth(rim) * folds;
                 if self.ocean {
                     let bay = smooth(1. - x.abs() / 155.);
                     let coast = -88. + bay * (59. + 10. * wave(0.046));
@@ -77,46 +196,14 @@ impl Request {
                     let shelf = ((z - coast) * 0.65).clamp(-24., 4.);
                     let highlands = smooth((z - 92. + bay * 62.) / 164.);
                     return shelf
-                        + highlands * self.relief * (0.86 * folds + 0.32 * ridge)
+                        + highlands * self.relief * folds * 0.78
                         + bay * smooth((z - coast) / 30.) * wave(0.035);
                 }
                 let bench = smooth(((x.abs() - 220.).abs() - 70.).max(z.abs() - 90.) / 25.);
                 4. + bench * (bank - 4. + rock + 1.3 * wave(0.031) + 0.6 * wave(0.1))
             })
             .collect();
-        // Drain high cells first. Only incise slopes, keeping the lake level and terraces intact.
-        let mut order: Vec<usize> = (0..grid.len()).collect();
-        order.sort_unstable_by(|&a, &b| grid[b].total_cmp(&grid[a]));
-        let mut runoff = vec![1f32; grid.len()];
-        let mut cut = vec![0.; grid.len()];
-        for i in order {
-            if grid[i] <= 5. || i % 65 == 0 || i % 65 == 64 || i < 65 || i >= 4160 {
-                continue;
-            }
-            let mut steep = 0.;
-            let mut next = i;
-            for k in [i - 66, i - 65, i - 64, i - 1, i + 1, i + 64, i + 65, i + 66] {
-                let slope = (grid[i] - grid[k])
-                    / if matches!(i.abs_diff(k), 1 | 65) {
-                        10.
-                    } else {
-                        14.142
-                    };
-                if slope > steep {
-                    steep = slope;
-                    next = k;
-                }
-            }
-            if next != i {
-                runoff[next] += runoff[i];
-                cut[i] = (runoff[i].sqrt() * steep * 1.5)
-                    .min((grid[i] - grid[next]) * 0.42)
-                    .min(grid[i] - 5.);
-            }
-        }
-        for (h, c) in grid.iter_mut().zip(cut) {
-            *h -= c;
-        }
+        erode(&mut grid, 65, 10., 6, |_| false);
         grid
     }
     // Screen a 120 m quay and its immediate approach, not just a berth centre.
@@ -579,6 +666,32 @@ impl Request {
 mod tests {
     use super::*;
     #[test]
+    fn trim_isolated_spires_without_shaving_a_plateau() {
+        let mut hill = vec![100.; 225];
+        hill[112] = 180.;
+        erode(&mut hill, 15, 10., 0, |_| false);
+        assert!(hill[112] < 110.);
+        assert_eq!(hill[111], 100.);
+        let mut plateau = vec![180.; 225];
+        erode(&mut plateau, 15, 10., 0, |_| false);
+        assert_eq!(plateau, vec![180.; 225]);
+    }
+    #[test]
+    fn drainage_preserves_locked_cells_and_cuts_convergent_flow() {
+        let mut g: Vec<f32> = (0..225)
+            .map(|i| 100. - (i / 15) as f32 * 3. + ((i % 15) as f32 - 7.).abs() * 4.)
+            .collect();
+        let orig = g.clone();
+        erode(&mut g, 15, 10., 1, |i| i == 20);
+        assert_eq!(g[20], orig[20]);
+        assert_eq!(&g[..15], &orig[..15]);
+        assert!(g.iter().all(|h| h.is_finite()));
+        assert!(orig[157] - g[157] > orig[22] - g[22]);
+        let mut flat = vec![23.; 225];
+        erode(&mut flat, 15, 10., 6, |_| false);
+        assert_eq!(flat, vec![23.; 225]);
+    }
+    #[test]
     fn ports_are_dry_and_tiles_meet() {
         let mut p = Project::empty();
         let q = Request {
@@ -781,15 +894,7 @@ impl Request {
             let field = |f: f32| {
                 (a * f + phase + 0.64 * (b * f).sin()).sin() * (b * f * 0.72 + phase).cos()
             };
-            let bend = field(4.) * 0.19 + field(8.) * 0.047 + field(18.) * 0.015;
-            let ridge = 1. - ((a + b * 0.45 + bend) * std::f32::consts::PI).sin().abs();
-            let spurs = 1. - ((b - a * 0.27 + 0.11 * field(6.)) * 7.).sin().abs();
-            let mass = 0.32
-                + 0.32 * ridge
-                + 0.19 * spurs
-                + 0.22 * field(2.4)
-                + 0.034 * field(21.)
-                + 0.009 * field(54.);
+            let mass = massif(a, b, self.seed);
             let coast = -90. + field(6.) * 60.;
             let ocean = ((z - coast) * 0.5).clamp(-24., 4.);
             let y = ocean + self.peaks * mass * smooth((z - coast) / 1820.);
@@ -797,59 +902,9 @@ impl Request {
 
             *v = h;
         }
-        let fixed = |i: usize| {
-            i % W == 0
-                || i % W == W - 1
-                || i < W
-                || i >= W * 128
-                || (i / W <= 32 && (64..=96).contains(&(i % W)))
-        };
-        let mut order: Vec<_> = (0..grid.len()).filter(|&i| !fixed(i)).collect();
-        for _ in 0..5 {
-            order.sort_unstable_by(|&a, &b| grid[b].total_cmp(&grid[a]));
-            let mut flow = vec![1f32; grid.len()];
-            let mut change = vec![0f32; grid.len()];
-            for &i in &order {
-                if grid[i] < 6. {
-                    continue;
-                }
-                let mut drop = 0.;
-                let mut outlet = i;
-                for k in [
-                    i - W - 1,
-                    i - W,
-                    i - W + 1,
-                    i - 1,
-                    i + 1,
-                    i + W - 1,
-                    i + W,
-                    i + W + 1,
-                ] {
-                    let dh = grid[i] - grid[k];
-                    let step = if matches!(i.abs_diff(k), 1 | W) {
-                        1.
-                    } else {
-                        1.414
-                    };
-                    if dh / step > drop {
-                        drop = dh / step;
-                        outlet = k;
-                    }
-                    let slip = (dh - 17. * step).max(0.) * 0.07;
-                    change[i] -= slip;
-                    if !fixed(k) {
-                        change[k] += slip;
-                    }
-                }
-                if outlet != i {
-                    flow[outlet] += flow[i];
-                    change[i] -= (flow[i].sqrt() * drop * 0.022).min(drop * 0.28);
-                }
-            }
-            for &i in &order {
-                grid[i] += change[i];
-            }
-        }
+        erode(&mut grid, W, 20., 10, |i| {
+            i / W <= 32 && (64..=96).contains(&(i % W))
+        });
         for row in 0..4 {
             for col in -2..=2 {
                 if row == 0 && col == 0 {
