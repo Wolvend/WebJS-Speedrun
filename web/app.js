@@ -15,9 +15,9 @@ renderer.toneMappingExposure=1.08;
 let quality=localStorage.getItem('maker-quality')||'auto';
 if(!['auto','high','eco'].includes(quality))quality='auto';
 $('quality').value=quality;
-let settleTimer;
+let settleTimer,lastNavigation=0,slowMoves=0;
 function resolution(moving=false){
-  const cap=quality==='high'?2:quality==='eco'?0.8:moving?0.75:1.4;
+  const cap=quality==='high'?2:quality==='eco'?(moving ? .48 : .8):moving ? .75 : 1.4;
   const ratio=Math.min(devicePixelRatio,cap);
   if(renderer.getPixelRatio()!==ratio){
     renderer.setPixelRatio(ratio);
@@ -25,10 +25,23 @@ function resolution(moving=false){
   }
 }
 function navigating(){
-  if(quality!=='auto')return;
-  resolution(true);
+  const eco=quality==='eco'&&regionalView;
+  if(!eco&&quality!=='auto')return;
+  if(eco){
+    // Count slow rendered frames, not bursts of pointer events within one frame.
+    const frame=renderer.info.render.frame;
+    if(frame===navigating.frame)return;
+    navigating.frame=frame;
+    const now=performance.now();
+    if(lastNavigation&&slowMoves<3)slowMoves=now-lastNavigation>35?slowMoves+1:0;
+    lastNavigation=now;
+  }
+  resolution(!eco||slowMoves>=3);
   clearTimeout(settleTimer);
-  settleTimer=setTimeout(()=>resolution(),180);
+  settleTimer=setTimeout(()=>{
+    lastNavigation=slowMoves=0;
+    resolution();
+  },eco?500:180);
 }
 $('quality').onchange=()=>{
   quality=$('quality').value;
@@ -429,7 +442,8 @@ let ready=false,pendingEdits=0,polling=false;
 
 function msg(s){$('status').textContent=s;}
 // Keep a single draw per batch. The prefix contains each object's largest
-// primitive, followed by detail in decreasing size. Never remove an object.
+// primitive, followed by detail in decreasing size. Regional Eco can skip
+// subpixel batches while leaving their selection and scene records intact.
 function adaptDetail(){
   const unitsPerPixel=2*Math.tan(camera.fov*degrees*.5)/Math.max(1,renderer.domElement.height);
   for(const mesh of meshes.values()){
@@ -446,6 +460,12 @@ function adaptDetail(){
     if(quality==='eco' && !drag && !handleDrag){
       const sphere=mesh.boundingSphere;
       const cutoff=Math.max(0,camera.position.distanceTo(sphere.center)-sphere.radius)*unitsPerPixel*2;
+      if(regionalView && !motion && !mesh.userData.terrain &&
+         mesh.userData.waterY===undefined && mesh.userData.span<cutoff*.45 &&
+         !mesh.userData.ids.includes(selected)){
+        mesh.count=0;
+        continue;
+      }
       while(lo<hi){
         const mid=(lo+hi)>>>1;
         if(sizes[mid]>=cutoff)lo=mid+1;else hi=mid;
@@ -454,13 +474,71 @@ function adaptDetail(){
     }else mesh.count=hi;
   }
 }
+// Pool only the visible prefixes. Keep the source meshes for hit tests,
+// editing and full quality captures. Refill only when membership changes.
+const farPacks=new Map(), farClip=new THREE.Frustum(), farMatrix=new THREE.Matrix4();
+function clearFarPacks(){
+  for(const {mesh} of farPacks.values()){
+    mesh.geometry.dispose();mesh.dispose();
+  }
+  farPacks.clear();
+}
+function renderRegional(){
+  camera.updateMatrixWorld();
+  farClip.setFromProjectionMatrix(farMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  const groups=new Map(),hidden=[],active=[];
+  try{
+    for(const m of meshes.values()){
+      const d=m.userData;
+      if(!m.visible||m.material!==standard||d.terrain||d.waterY!==undefined||
+         !m.frustumCulled||!geometries[d.shape]||camera.position.distanceTo(m.boundingSphere.center)-m.boundingSphere.radius<800)continue;
+      m.visible=false;hidden.push(m);
+      if(!m.count||!farClip.intersectsSphere(m.boundingSphere))continue;
+      let group=groups.get(d.shape);
+      if(!group)groups.set(d.shape,group={parts:[],count:0});
+      group.parts.push(m);group.count+=m.count;
+    }
+    for(const [shape,{parts,count}] of groups){
+      let pack=farPacks.get(shape);
+      if(!pack||pack.mesh.instanceMatrix.count<count){
+        if(pack){pack.mesh.geometry.dispose();pack.mesh.dispose();}
+        const capacity=2**Math.ceil(Math.log2(count));
+        const geometry=geometries[shape].clone();
+        geometry.setAttribute('finish',new THREE.InstancedBufferAttribute(new Float32Array(capacity),1));
+        const mesh=new THREE.InstancedMesh(geometry,standard,capacity);
+        mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3);
+        mesh.frustumCulled=false;
+        farPacks.set(shape,pack={mesh,parts:[],counts:[]});
+      }
+      const {mesh}=pack;
+      if(parts.length!==pack.parts.length||parts.some((m,i)=>m!==pack.parts[i]||m.count!==pack.counts[i])){
+        let offset=0;
+        const finish=mesh.geometry.attributes.finish;
+        for(const m of parts){
+          mesh.instanceMatrix.array.set(m.instanceMatrix.array.subarray(0,m.count*16),offset*16);
+          mesh.instanceColor.array.set(m.instanceColor.array.subarray(0,m.count*3),offset*3);
+          finish.array.set(m.geometry.attributes.finish.array.subarray(0,m.count),offset);
+          offset+=m.count;
+        }
+        mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=finish.needsUpdate=true;
+        mesh.count=count;pack.parts=parts;pack.counts=parts.map(m=>m.count);
+      }
+      scene.add(mesh);active.push(mesh);
+    }
+    renderer.render(scene,camera);
+  }finally{
+    for(const m of active)scene.remove(m);
+    for(const m of hidden)m.visible=true;
+  }
+}
 let regionalView=false;
 function render(){
   scene.fog.density=Math.min(regionalView ? .00029 : .016,.43/Math.max(1,camera.position.distanceTo(target)));
   adaptDetail();
   camera.lookAt(target);
   if(!scene.overrideMaterial)reflectCanal();
-  renderer.render(scene,camera);
+  if(regionalView&&quality==='eco'&&!motion&&!drag&&!handleDrag&&!scene.overrideMaterial&&!sectionPose)renderRegional();
+  else renderer.render(scene,camera);
   positionHandles();
 }
 function invalidate(){
@@ -707,7 +785,8 @@ function buildMesh(batch,material,source=objects,terrain){
     if(!batch.heights)mesh.geometry=mesh.geometry.clone();
     mesh.geometry.setAttribute('finish',new THREE.InstancedBufferAttribute(finish,1));
   }
-  mesh.userData={terrain:!!batch.heights,waterY,signature:batch.signature,ids,instances,sizes};
+  const span=instances.reduce((m,o)=>Math.max(m,...o.s),0);
+  mesh.userData={span,shape:batch.shape,terrain:!!batch.heights,waterY,signature:batch.signature,ids,instances,sizes};
   mesh.computeBoundingSphere();
   return mesh;
 }
@@ -715,7 +794,9 @@ function buildMesh(batch,material,source=objects,terrain){
 function refreshVillage(mesh,land,source=objects){
   if(mesh.material===standard){
     const surface=document.createElement('canvas');
-    surface.width=surface.height=land.roads?Math.min(1536,Math.max(512,Math.ceil(land.scale*1000))):Math.min(1024,Math.max(128,(land.streets||8)*80));
+    // A uniform woodland mask needs just one texel, even on a 3.2 km tile.
+    const uniform=land.woodland===1&&!land.roads?.length&&!land.parking?.length&&!land.circle;
+    surface.width=surface.height=uniform?1:land.roads?Math.min(1536,Math.max(512,Math.ceil(land.scale*1000))):Math.min(1024,Math.max(128,(land.streets||8)*80));
     mesh.material=standard.clone();
     const lo=Math.min(...land.heights),hi=Math.max(...land.heights);
     const climate=new THREE.Vector4(['auto','temperate','desert','alpine','snow','volcanic'].indexOf(land.biome||'auto'),
@@ -981,6 +1062,7 @@ function extendWorld(group,items,source){
 }
 
 function refresh(w){
+  clearFarPacks();
   if(sectionPose)refreshSectionCaps();
   const region=new THREE.Box3();
   for(const mesh of meshes.values()){

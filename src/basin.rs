@@ -1068,6 +1068,49 @@ impl Request {
     }
 }
 
+// Continue the regional slope for the first coarse cell, then damp it.
+// Widen the sampling footprint with distance so narrow gullies do not
+// extrude into parallel grooves. Coordinates are shared across all tiles.
+fn range_extension(g: &[f32], x: f32, z: f32) -> f32 {
+    let u = x.clamp(-1600., 1600.);
+    let v = z.clamp(-320., 2240.);
+    let dx = x - u;
+    let dz = z - v;
+    let d = dx.hypot(dz);
+    let at = |a: f32, b: f32| {
+        let i = ((a + 1600.) / 20.).clamp(0., 160.);
+        let j = ((b + 320.) / 20.).clamp(0., 128.);
+        let row = |r: usize| {
+            let k = r * 161 + i as usize;
+            g[k] + (g[r * 161 + (i.ceil() as usize)] - g[k]) * i.fract()
+        };
+        let h = row(j as usize);
+        h + (row(j.ceil() as usize) - h) * j.fract()
+    };
+    if d == 0. {
+        return at(u, v);
+    }
+    let (nx, nz) = (dx / d, dz / d);
+    let profile = |offset: f32| {
+        let (a, b) = (u - nz * offset, v + nx * offset);
+        let h = at(a, b);
+        let slope = (h - at(a - 100. * nx, b - 100. * nz)).clamp(-60., 60.);
+        h + slope * d.min(100.) / 100.
+    };
+    let radius = 0.36 * d;
+    0.5 * profile(0.) + 0.25 * (profile(radius) + profile(-radius))
+}
+
+#[test]
+fn horizon_continues_grades_and_preserves_boundary() {
+    let g: Vec<_> = (0..161 * 129).map(|k| (k % 161) as f32 * 2.).collect();
+    assert_eq!(range_extension(&g, 1600., 20.), 320.);
+    assert_eq!(range_extension(&g, 1700., 20.), 330.);
+    assert_eq!(range_extension(&g, -1700., 20.), -10.);
+    assert_eq!(range_extension(&g, 5., 2240.), 160.5);
+    assert_eq!(range_extension(&g, 0., 2440.), 160.);
+}
+
 impl Request {
     // Five 100 m meshes outside the 20 m regional grid. The first coarse row
     // samples its neighbour, and the outer belt blends into lower distant ranges.
@@ -1099,8 +1142,11 @@ impl Request {
                     let x = cx + (col as f32 - 16.) * 100.;
                     let z = cz + (row as f32 - 16.) * 100.;
                     let distance = (x.abs() - 1600.).max(z - 2240.).max(-320. - z).max(0.);
-                    let edge = g[((z + 320.) / 20.).clamp(0., 128.) as usize * 161
-                        + ((x + 1600.) / 20.).clamp(0., 160.) as usize];
+                    let edge = if distance >= 610. {
+                        0.
+                    } else {
+                        range_extension(g, x, z)
+                    };
                     let coast = -85. + 180. * field2(x / 700., 0.8, self.seed ^ 293);
                     let far = ((z - coast) * 0.15).clamp(-28., 4.)
                         + self.peaks
