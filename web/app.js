@@ -1977,10 +1977,10 @@ function setFamily(key){
 async function openBuilder(id){
  const data=await api('/api/models');
  if($('builder').open)return;
- studio={...data,object:objects[id],angle:.64,pitch:.38,library:{search:0,load:0,matches:[]}};
+ studio={...data,object:objects[id],angle:.64,pitch:.38,library:{search:0,load:0,matches:[],offset:0}};
  options(mb('family'),[[':handler','New · cargo handler'],[':blank','New · blank'],...Object.keys(data.models).map(k=>[k,k])]);
  mb('family').value=studio.object?.prefab??':handler';
- mb('library').open=false;
+ mb('library').open=false;mb('source').value='0';mb('prev').hidden=mb('next').hidden=true;
  mb('library-search').value=mb('library-tags').value='';
  options(mb('library-results'),[['','Search the library']]);
  mb('library-status').textContent='';
@@ -2002,18 +2002,20 @@ async function searchLibrary(delay=0,message=''){
  ++library.load;
  library.loading=false;
  clearTimeout(library.timer);
- const q=mb('library-search').value.trim();
+ const q=mb('library-search').value.trim(),stock=mb('source').value,offset=library.offset;
  library.searching=true;
  updateLibraryControls();
  mb('library-status').textContent=message||'Searching…';
  library.timer=setTimeout(async()=>{
    try{
-     const result=await api('/api/assets?'+new URLSearchParams({q}));
+     const result=await api('/api/assets?'+new URLSearchParams({q,stock,offset}));
      if(!isBuilderActive(s)||library.search!==ticket)return;
      library.enabled=result.enabled===true;
      library.matches=result.matches??[];
+     mb('prev').hidden=stock!=='1'||!offset;
+     mb('next').hidden=stock!=='1'||!result.more;
      const matches=library.matches.map(({key,name,tags,count,size_m})=>[
-       key,[name+' · '+key.slice(0,6),tags,`${count} parts`,Array.isArray(size_m)?size_m.join(' × ')+' m':''].filter(Boolean).join(' · ')
+       key,stock==='1'?name+' · '+count+' parts':[name+' · '+key.slice(0,6),tags,`${count} parts`,Array.isArray(size_m)?size_m.join(' × ')+' m':''].filter(Boolean).join(' · ')
      ]);
      options(mb('library-results'),[['',matches.length?'Select a saved model':'No saved models found'],...matches]);
      mb('library-status').textContent=library.enabled?(message||(matches.length?'':'No matching models.')):'The local library is unavailable.';
@@ -2042,7 +2044,7 @@ async function saveLibraryModel(){
  mb('library-status').textContent='Saving family…';
  try{
    const {created}=await api('/api/assets',{name,tags:mb('library-tags').value.trim(),definition:s.def});
-   if(isBuilderActive(s))searchLibrary(0,created?'Saved '+name+' to the library.':'Reused existing model. Name and tags saved.');
+   if(isBuilderActive(s)){mb('source').value='0';library.offset=0;mb('library-search').value='';searchLibrary(0,created?'Saved '+name+' to the library.':'Reused existing model. Name and tags saved.');}
  }catch(e){
    if(isBuilderActive(s))mb('library-status').textContent=e.message;
  }finally{
@@ -2210,7 +2212,10 @@ mb('library').ontoggle=()=>{
  if(!studio||!isBuilderActive(studio)||!mb('library').open)return;
  searchLibrary();
 };
-mb('library-search').oninput=()=>searchLibrary(160);
+mb('source').onchange=()=>{studio.library.offset=0;searchLibrary()};
+mb('prev').onclick=()=>{studio.library.offset=Math.max(0,studio.library.offset-12);searchLibrary()};
+mb('next').onclick=()=>{studio.library.offset+=12;searchLibrary()};
+mb('library-search').oninput=()=>{studio.library.offset=0;searchLibrary(160)};
 mb('library-results').onchange=()=>{
  ++studio.library.load;
  studio.library.loading=false;

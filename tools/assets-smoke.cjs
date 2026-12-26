@@ -128,6 +128,41 @@ async function run() {
       assert.deepEqual(saved.models.copy.nodes[0].size, [2, 1, 1]);
     });
 
+    await withMaker(path.join(dir,'stock.json'),assetDb,async rpc=>{
+      const find=async args=>data(await rpc('maker_catalog',{stock:true,...args}));
+      const list=await find({query:'shop',limit:3});
+      assert.equal(list.matches.length,3);
+      const [key,min,max]=list.matches[0];
+      assert.ok(key.startsWith('stock:')&&min<max);
+      const full=await find({query:key.slice(6),limit:1,info:true});
+      assert.equal(full.matches[0].key,key);
+      assert.equal(full.matches[0].cost[0],min);
+      const names=new Set();
+      for(let offset=0;offset<96;offset+=24){
+        for(const row of (await find({offset,limit:24})).matches)names.add(row[0]);
+      }
+      assert.equal(names.size,96);
+      const create={op:'import_model',key,id:'store',detail:0,paint:{wall:'#113344'},scale:1.25};
+      const place={op:'add',object:{id:'first',prefab:'store',position:[0,0,0]}};
+      assert.equal((await rpc('maker_edit',{base_revision:0,ops:[{...create,paint:{oops:'#113344'}}]})).isError,true);
+      const preview=data(await rpc('maker_edit',{base_revision:0,dry_run:true,ops:[create,place]}));
+      assert.equal(preview.instances,min);
+      const saved=data(await rpc('maker_edit',{base_revision:0,ops:[create,place]}));
+      assert.equal(saved.revision,1);
+      const project=JSON.parse(await fs.readFile(path.join(dir,'stock.json'),'utf8'));
+      const nodes=project.models.store.nodes;
+      assert.equal(nodes.length,min);
+      assert(nodes.some(n=>n.color==='#113344'));
+      const times=[];
+      for(let n=0;n<100;n++){
+        const start=performance.now();
+        await find({query:'shop',limit:3});
+        times.push(performance.now()-start);
+      }
+      times.sort((a,b)=>a-b);
+      console.log('Stock search 100 warm stdio calls (ms)',{p50:times[49],p95:times[94]},JSON.stringify(list));
+    });
+
     await withMaker(destination, undefined, async rpc => {
       const {models} = data(await rpc('maker_inspect', {model: '*'}));
       assert.deepEqual(models, ['copy']);

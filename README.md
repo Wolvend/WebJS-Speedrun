@@ -212,3 +212,18 @@ Virtual MCP has no library by default. Add --asset-db PATH to the host launch ar
     maker_edit {"base_revision":0,"ops":[{"op":"import_model","key":"KEY","id":"loader"},{"op":"add","object":{"id":"loader-1","prefab":"loader","position":[0,0,0]}}]}
 
 Run node tools/assets-smoke.cjs with SPEEDRUN_MAKER_BIN pointing to the build. For UI verification run node tools/assets-ui.cjs URL against a disposable --empty project with a separate disposable --asset-db.
+
+### Procedural catalog
+
+Build → Model builder → Local model library → Procedural shows twelve entries at a time. Use the arrows or search by tag, name or paint group. Load a draft to see its geometry, adjust its part settings and place it. The builder loads full recipes, with its Detail slider controlling preview and instance visibility.
+
+The 24 Rust generators each produce four variations. A counting pass during compilation records part budgets and group names. On first stock search an in-process SQLite temporary index receives only this metadata. The existing model library file is unchanged. No thumbnail or mesh is constructed by search. With the database enabled, virtual MCP can query as follows.
+
+    maker_catalog {"stock":true,"query":"shop","limit":3}
+    maker_catalog {"stock":true,"query":"arch-corner-store-1","limit":1,"info":true}
+
+Compact results are [key, minimum parts, full parts]. Use offset to page when more is true. With info enabled, cost lists the cumulative part counts for levels 0 through 4 and groups lists the available paint targets. These counts measure primitives, not triangles or GPU time. Use the actual returned revision for edits.
+
+    maker_edit {"base_revision":0,"ops":[{"op":"import_model","id":"shop","key":"stock:arch-corner-store-1","detail":2,"scale":1.1,"paint":{"wall":"#96725a"}},{"op":"add","object":{"id":"shop-01","prefab":"shop","position":[0,0,0]}}]}
+
+A stock import generates only the requested family. Detail caps the parts kept in that definition. Omit it to keep all levels for later instance changes. Paint groups can include higher-detail parts that only appear at those levels. Scale is uniform, from 0.05 to 20. Imported nodes have stable group and ordinal IDs. Reuse one definition with pattern and edit individual nodes with edit_part. Once placed, a project needs no external library.

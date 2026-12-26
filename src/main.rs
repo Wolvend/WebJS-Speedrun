@@ -8,6 +8,7 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 mod library;
 mod assets;
+mod stock;
 mod mcp;
 mod vision;
 mod district;
@@ -188,7 +189,7 @@ struct AtRevision { base_revision: u64 }
 #[derive(Debug, Deserialize)]
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
-    ImportModel{id:String,key:String},
+    ImportModel{id:String,key:String,detail:Option<u8>,scale:Option<f32>,#[serde(default)] paint:BTreeMap<String,String>},
     DeriveModel{id:String,source:String,#[serde(default)] patches:builder::Overrides},
     Timeline{fps:Option<u8>,frames:Option<u32>,tracks:Option<BTreeMap<String,Option<speedrun_timeline::Track>>>},
     Key{id:String,frame:u32,value:V},
@@ -496,9 +497,16 @@ impl State {
         for op in e.ops {
             if matches!(&op,Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
-                Op::ImportModel{id,key}=>{
+                Op::ImportModel{id,key,detail,scale,paint}=>{
                     if next.models.contains_key(&id){return Err("Choose a new family ID".into())}
-                    builder::define(&mut next,id,self.assets()?.load(&key)?)?;
+                    let db=self.assets()?;
+                    let definition=if let Some(name)=key.strip_prefix("stock:"){
+                        stock::load(name,detail.unwrap_or(4),&paint,scale.unwrap_or(1.))?
+                    }else{
+                        if detail.is_some()||scale.is_some()||!paint.is_empty(){return Err("Use procedural controls on stock keys only".into())}
+                        db.load(&key)?
+                    };
+                    builder::define(&mut next,id,definition)?;
                 }
                 Op::DeriveModel{id,source,patches}=>builder::derive(&mut next,id,source,patches)?,
                 Op::Timeline{fps,frames,tracks}=>{
@@ -599,6 +607,8 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
             "/api/assets"|"/api/asset"=>{
                 let data=if url=="/api/asset"{
                     state.assets().and_then(|db|db.load(&library::param(req.url(),"key"))).map(|d|json!({"definition":d}))
+                }else if let Some(db)=&state.assets && library::param(req.url(),"stock")=="1"{
+                    db.stock(&library::param(req.url(),"q"),12,library::param(req.url(),"offset").parse().unwrap_or(0),true).map(|mut v|{v["enabled"]=json!(true);v})
                 }else if let Some(db)=&state.assets{db.search(&library::param(req.url(),"q"),24)}
                 else{Ok(json!({"enabled":false,"matches":[]}))};
                 match data{Ok(v)=>json_response(req,200,v),Err(e)=>json_response(req,422,json!({"error":e}))}

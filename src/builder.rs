@@ -64,6 +64,32 @@ fn merge(a: &mut Patch, b: Patch) {
     }
 }
 impl Node {
+    pub(super) fn free(
+        id: String,
+        shape: String,
+        size: V,
+        offset: V,
+        rotation: V,
+        color: String,
+        detail: u8,
+    ) -> Self {
+        Self {
+            id,
+            shape,
+            size,
+            offset,
+            rotation,
+            color,
+            detail,
+            parent: None,
+            to: None,
+            end: [0.; 3],
+            keep_level: false,
+            socket: [0.; 3],
+            pivot: [0.; 3],
+            limits: None,
+        }
+    }
     fn patch(&mut self, p: &Patch) {
         if let Some(v) = p.size {
             self.size = v

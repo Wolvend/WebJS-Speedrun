@@ -110,7 +110,22 @@ impl Store {
         tx.commit().map_err(db_error)?;
         Ok(json!({"created":created,"key":key}))
     }
+    pub fn stock(&self, q: &str, limit: usize, offset: usize, info: bool) -> Result<Value> {
+        if !self
+            .0
+            .table_exists(Some("temp"), "stock")
+            .map_err(db_error)?
+        {
+            let tx = self.0.unchecked_transaction().map_err(db_error)?;
+            stock::index(&tx)?;
+            tx.commit().map_err(db_error)?;
+        }
+        stock::search(&self.0, q, limit, offset, info)
+    }
     pub fn load(&self, key: &str) -> Result<builder::Definition> {
+        if let Some(name) = key.strip_prefix("stock:") {
+            return stock::load(name, 4, &Default::default(), 1.);
+        }
         if key.len() != 24 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
             return Err("Invalid library key".into());
         }

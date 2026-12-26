@@ -28,7 +28,7 @@ fn schema(properties:Value,required:&[&str])->Value {
 }
 
 fn tools()->Value{
-    let query=json!({"saved":{"type":"boolean","description":"Local library. Use import_model {key,id} before add."},"kits":{"type":"boolean","description":"Search built-in district kits. Pass returned kit: ID as stamp assembly."},"sheet":{"type":"boolean","description":"Show up to five models left to right in match order."},"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":24}});
+    let query=json!({"info":{"type":"boolean"},"stock":{"type":"boolean","description":"[key,min parts,max parts]. info=true for groups. import_model {key,id,detail?:0..4,paint?:{group:#rrggbb},scale?}. cost lists parts per detail."},"offset":{"type":"integer","minimum":0},"saved":{"type":"boolean","description":"Local library. Use import_model {key,id} before add."},"kits":{"type":"boolean","description":"Search built-in district kits. Pass returned kit: ID as stamp assembly."},"sheet":{"type":"boolean","description":"Show up to five models left to right in match order."},"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":24}});
     let inspect=json!({"track":{"type":"string","maxLength":64},"frame":{"type":"integer","minimum":0},"cut":{"type":"boolean"},"revision":{"type":"integer","minimum":0},"part":{"type":"string","maxLength":64},"help":{"enum":["edit","model","world","timeline"]},"model":{"type":"string","maxLength":64},"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":48}});
     json!({"tools":[
         {"name":"maker_catalog","description":"Find a compact shortlist of prefabs and assemblies in this virtual scene.","inputSchema":schema(query,&[])},
@@ -65,11 +65,21 @@ fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
     match call.name.as_str(){
         "maker_catalog"=>{
             let mut args=call.arguments;
+            let info=take_option::<bool>(&mut args,"info")?.unwrap_or(false);
+            let stock=take_option::<bool>(&mut args,"stock")?.unwrap_or(false);
+            let offset=take_option::<usize>(&mut args,"offset")?.unwrap_or(0);
             let saved=take_option::<bool>(&mut args,"saved")?.unwrap_or(false);
             let kits=take_option::<bool>(&mut args,"kits")?.unwrap_or(false);
             let sheet=take_option::<bool>(&mut args,"sheet")?.unwrap_or(false);
             let a=find_args(args)?;
             let limit=a.limit.unwrap_or(5).clamp(1,if sheet {5}else{24});
+            if stock{
+                if saved||kits||sheet{return Err("Use stock alone with query, offset and limit".into())}
+                let mut result=s.assets()?.stock(&a.query,limit,offset,info)?;
+                result["revision"]=json!(s.project.revision);
+                return Ok(result)
+            }
+            if info||offset!=0{return Err("Offset requires stock".into())}
             if saved{
                 if kits||sheet{return Err("Use saved alone with query and limit".into())}
                 let mut result=s.assets()?.search(&a.query,limit)?;
