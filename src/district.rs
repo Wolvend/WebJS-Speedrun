@@ -15,7 +15,7 @@ fn module(id: &str, name: &str) -> Prefab {
         parts: Vec::new(),
     }
 }
-fn panel(model: &mut Prefab, p: V, s: V, color: &str) {
+pub(super) fn panel(model: &mut Prefab, p: V, s: V, color: &str) {
     model.parts.push(Part {
         shape: "box".into(),
         p,

@@ -82,3 +82,29 @@ node tools/mcp-smoke.cjs --benchmark
 ```
 
 The native benchmark builds a deterministic scene of at least 100,000 primitives. It measures Rust geometry compilation. Viewport frame rate depends on the browser, GPU, resolution, and view. Project files persist the latest committed scene. Undo and redo history is session-local. Character models are blocking proxies. The bundled Three.js build is provided under its [MIT license](web/vendor/three-LICENSE.txt).
+
+### Camera guides for animation and video
+
+Run Maker, install Playwright in your development environment and use local Chrome.
+With the port printed by Maker and a fresh output directory, run
+
+```sh
+node tools/guide-sequence.cjs http://127.0.0.1:PORT tools/canal-shot.json artifacts/take01
+```
+
+Copy the sample shot for any project. Eye and target are XYZ coordinates in meters.
+The camera eases between both poses. Frames are numbered from zero. Each color PNG
+has a matching inverse linear depth PNG (white at zero, black at the fixed far
+distance). The camera.json file records every pose, frame rate, and revision.
+Keep the project unchanged until capture finishes. A missing camera.json means
+the take is incomplete. Feed the original frames to downstream tools when possible.
+For a playback copy of the 24 fps sample, run
+
+```sh
+ffmpeg -framerate 24 -i artifacts/take01/color-%05d.png -c:v libx264 -crf 16 -pix_fmt yuv420p take01.mp4
+```
+
+Quality can be eco, auto or high. Eco skips weathering, shading bevels, shadows
+and reflections. Apartment stacks use 12 cached layouts selected by object ID.
+Existing projects retain their transforms but apartment silhouettes and bounds
+change, so check clearance around balconies and rooftop structures.

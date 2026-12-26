@@ -122,7 +122,7 @@ fn render(
     let mut hi = [f32::NEG_INFINITY; 2];
     let mut sources = Vec::with_capacity(objects.len());
     for o in objects {
-        sources.push((*o, prefab(&o.prefab)?));
+        sources.push((*o, facade::model(o)?));
     }
     let blocks = || {
         sources.iter().enumerate().flat_map(|(owner, (o, model))| {

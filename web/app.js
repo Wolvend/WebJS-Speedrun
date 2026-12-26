@@ -78,32 +78,54 @@ const reflection=new THREE.WebGLRenderTarget(1,1);
 const mirror=new THREE.PerspectiveCamera();
 const optics={
   reflected:{value:reflection.texture},mirrorVP:{value:new THREE.Matrix4()},
-  waterY:{value:0},mirrorPass:{value:false},useMirror:{value:false}
+  detail:{value:true},waterY:{value:0},mirrorPass:{value:false},useMirror:{value:false}
 };
 standard.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,optics);
-  const vary='varying vec3 worldPoint; varying float surface;\n';
+  const vary='varying vec3 boxPos,boxSize; varying vec3 worldPoint; varying float surface;\n';
   shader.vertexShader=vary+'attribute float finish;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
     worldPoint=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
     surface=finish;
+    boxPos=position;
+    boxSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
   `);
   shader.fragmentShader=vary+`
     uniform sampler2D reflected;
     uniform mat4 mirrorVP;
     uniform float waterY;
-    uniform bool mirrorPass,useMirror;
+    uniform bool detail,mirrorPass,useMirror;
   `+shader.fragmentShader.replace('#include <color_fragment>',`
     #include <color_fragment>
-    if(mirrorPass && (surface<0. || worldPoint.y<waterY)) discard;
+    if(mirrorPass && (abs(surface+1.)<.25 || worldPoint.y<waterY)) discard;
+    if(detail && surface< -1.5){
+      vec3 edge=(.5-abs(boxPos))*boxSize;
+      float seam=max(min(edge.x,edge.y),min(max(edge.x,edge.y),edge.z));
+      float u=dot(worldPoint.xz,vec2(.83,1.17));
+      float streak=sin(u*9.+sin(u*4.3)+worldPoint.y*.22)*.5+.5;
+      float stain=pow(streak,3.)*(.5+.5*sin(worldPoint.y*1.7+u));
+      diffuseColor.rgb*=1.-.21*stain-.24*exp(-seam*10.);
+    }
     if(surface>0.) diffuseColor.rgb*=vec3(.35,.53,.72);
+  `).replace('#include <normal_fragment_begin>',`
+    #include <normal_fragment_begin>
+    // Round the shading at panel edges without adding tessellation.
+    if(detail && surface< -1.5){
+      vec3 d=(.5-abs(boxPos))*boxSize;
+      float inset=max(min(d.x,d.y),min(max(d.x,d.y),d.z));
+      vec3 dx=dFdx(vViewPosition),dy=dFdy(vViewPosition);
+      float roll=clamp(1.-inset/.042,0.,1.);
+      normal=normalize(normal-.38*roll*(normalize(dx)*dFdx(inset)/max(length(dx),.0001)+normalize(dy)*dFdy(inset)/max(length(dy),.0001)));
+    }
   `).replace('#include <opaque_fragment>',`
     if(surface>1.) outgoingLight+=vec3(1.55,.64,.19)*(surface-1.);
-    if(surface<0. && useMirror && abs(worldPoint.y-waterY)<.015){
+    if(abs(surface+1.)<.25 && useMirror && abs(worldPoint.y-waterY)<.015){
       vec4 clip=mirrorVP*vec4(worldPoint,1.);
       vec2 uv=clip.xy/clip.w*.5+.5;
       vec2 p=worldPoint.xz;
-      float wave=sin(p.y*19.+sin(p.x*3.))+sin(dot(p,vec2(3.,32.)))+.45*sin(p.y*57.-p.x*7.);
+      float footprint=fwidth(p.y);
+      float wave=(1.-smoothstep(.06,.32,footprint))*sin(p.y*8.+sin(p.x*2.))
+        +(1.-smoothstep(.025,.14,footprint))*sin(dot(p,vec2(3.,17.)));
       uv+=vec2(.0015,.004)*wave;
       float grazing=1.-abs(normalize(cameraPosition-worldPoint).y);
       vec3 sky=texture2D(reflected,clamp(uv,.002,.998)).rgb;
@@ -113,6 +135,7 @@ standard.onBeforeCompile=shader=>{
   `);
 };
 function reflectCanal(){
+  optics.detail.value=quality!=='eco';
   optics.useMirror.value=false;
   if(quality==='eco'){if(reflection.width>1)reflection.setSize(1,1);return;}
   let height;
@@ -221,10 +244,11 @@ function buildMesh(batch,material){
       const type=objects[o.id]?.prefab;
       if(type==='water-plane' && !o.r[0] && !o.r[2]){
         finish[i]=-1;waterY=o.p[1]+o.s[1]/2;
-      }else if(type==='apartment-stack' && o.color==='#5e8a9a'){
+      }else if((type==='apartment-stack'||type==='twin-tower') && o.color==='#5e8a9a'){
         const n=Math.sin(o.p[0]*12.99+o.p[1]*78.23+o.p[2]*41.7)*43758.54;
         finish[i]=.5+Math.max(0,n-Math.floor(n)-.7)*5;
       }else if(o.color==='#ffc478')finish[i]=1.6;
+      else if(batch.shape==='box' && Math.min(...o.s)>.09 && Math.max(...o.s)>1)finish[i]=-2;
     }
     ids.push(o.id);
   });
@@ -644,11 +668,19 @@ const depth=new THREE.ShaderMaterial({
   vertexShader:'varying float zView; void main(){vec4 p=vec4(position,1.0); \n#ifdef USE_INSTANCING\n p=instanceMatrix*p;\n#endif\np=modelViewMatrix*p;zView=-p.z;gl_Position=projectionMatrix*p;}',
   fragmentShader:'uniform float limit;varying float zView;void main(){float g=1.0-clamp(zView/limit,0.0,1.0);gl_FragColor=vec4(vec3(g),1.0);}'
 });
-function capturePair(width=1920,height=1080){
+function capturePair(width=1920,height=1080,pose=null){
+  const eye=camera.position.clone(),aim=target.clone();
+  if(pose){
+    for(const v of [pose.eye,pose.target]){
+      if(!Array.isArray(v)||v.length!==3||!v.every(n=>Number.isFinite(n)&&Math.abs(n)<=10000))throw Error('Invalid camera pose');
+    }
+    if(!Number.isFinite(pose.far)||pose.far<1||pose.far>camera.far)throw Error('Invalid depth range');
+  }
   if(!Number.isInteger(width)||!Number.isInteger(height)||width<64||height<64||width>3840||height>2160)throw Error('Invalid guide dimensions.');
   const shell={background:scene.background,ratio:renderer.getPixelRatio(),grid:grid.visible,highlight:highlight.visible,ghost:ghost.visible};
   const distance=camera.position.distanceTo(target);
-  const limit=Math.min(camera.far,Math.max(32,distance*3.6));
+  if(pose){camera.position.fromArray(pose.eye);target.fromArray(pose.target);}
+  const limit=pose?.far??Math.min(camera.far,Math.max(32,distance*3.6));
   const manifest={position:camera.position.toArray(),target:target.toArray(),fov:camera.fov,aspect:width/height};
   try{
     grid.visible=highlight.visible=ghost.visible=false;
@@ -660,6 +692,7 @@ function capturePair(width=1920,height=1080){
     return {color,depth:canvas.toDataURL('image/png').split(',')[1],camera:manifest,revision,width,height,
       encoding:'Linear inverse view-space depth; near white, far black',nearMeters:0,farMeters:limit};
   }finally{
+    camera.position.copy(eye);target.copy(aim);
     scene.overrideMaterial=null;scene.background=shell.background;grid.visible=shell.grid;highlight.visible=shell.highlight;ghost.visible=shell.ghost;
     renderer.setPixelRatio(shell.ratio);resize();render();
   }

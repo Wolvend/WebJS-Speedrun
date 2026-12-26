@@ -10,6 +10,7 @@ mod library;
 mod mcp;
 mod vision;
 mod district;
+mod facade;
 
 const MAX_OBJECTS: usize = 12_000;
 const MAX_PARTS: usize = 120_000;
@@ -85,6 +86,11 @@ impl Project {
             let mut o=Object::new(id,model,pos); o.yaw=yaw; if id=="bridge" {o.scale=2.5;}
             p.objects.insert(o.id.clone(),o);
         }
+        // Close the far bank so low cameras see a continuous quay under the towers.
+        for col in -3..=3 {
+            let id=format!("quay-{}",col+3);
+            p.objects.insert(id.clone(),Object::new(&id,"canal-wall",[col as f32*4.,0.,26.]));
+        }
         for row in -3..8 {
             for side in [-1_i32,1] {
                 let id=format!("bank-{}-{}",side+1,row+3);
@@ -93,7 +99,7 @@ impl Project {
                 p.objects.insert(id,wall);
             }
         }
-        for row in -2..7 {
+        for row in -2..8 {
             for col in -1..=1 {
                 let id=format!("canal-{}-{}",row+2,col+1);
                 p.objects.insert(id.clone(),Object::new(&id,"water-plane",[col as f32*4.,-0.03,row as f32*4.]));
@@ -154,7 +160,7 @@ fn validate_objects(objects:&Objects)->Result<usize> {
         if !valid_id(key)||key!=&o.id {return Err("IDs must be unique, short, and alphanumeric with - or _".into());}
         if !o.position.iter().all(|x|range(*x,-32768.,32768.)) || !range(o.yaw,-36000.,36000.) || !range(o.scale,0.02,100.) {return Err(format!("Invalid transform for {key}"));}
         if o.color.as_deref().is_some_and(|s|!valid_color(s)){return Err(format!("Invalid hex color for {key}"));}
-        parts+=prefab(&o.prefab)?.parts.len();
+        parts+=facade::model(o)?.parts.len();
         if parts>MAX_PARTS {return Err(format!("Primitive limit {MAX_PARTS}"));}
     }
     Ok(parts)
@@ -174,7 +180,7 @@ fn world_center(o:&Object,p:&Part)->V {
 }
 fn bounds(o:&Object)->Result<(V,V)> {
     let mut lo=[f32::INFINITY;3]; let mut hi=[f32::NEG_INFINITY;3];
-    for p in &prefab(&o.prefab)?.parts {
+    for p in &facade::model(o)?.parts {
         let center=world_center(o,p);
         for bits in 0..8 {
             let corner=std::array::from_fn(|i|p.s[i]*o.scale*if bits&(1<<i)!=0 {0.5}else{-0.5});
@@ -303,7 +309,7 @@ fn compile(objects: &Objects, dirty: Option<&BTreeSet<Chunk>>) -> Result<Batches
             continue;
         }
         let (x, z) = chunk;
-        for p in &prefab(&o.prefab)?.parts {
+        for p in &facade::model(o)?.parts {
             let key = format!("{x}/{z}/{}", p.shape);
             let b = batches.entry(key).or_insert_with(|| Batch {
                 signature: String::new(),
@@ -537,7 +543,7 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
             "/api/catalog"=>{
                 let rows:Vec<_>=catalog().iter().map(|p|{
                     let (lo,hi)=bounds(&Object::new("preview",&p.id,[0.;3])).unwrap();
-                    json!({"id":p.id,"name":p.name,"category":p.category,"parts":p.parts.len(),"bounds":{"min":lo,"max":hi}})
+                    json!({"id":p.id,"name":p.name,"category":p.category,"parts":facade::model(&Object::new("preview",&p.id,[0.;3])).unwrap().parts.len(),"bounds":{"min":lo,"max":hi}})
                 }).collect();
                 json_response(req,200,json!({"catalog":rows}));
             }
