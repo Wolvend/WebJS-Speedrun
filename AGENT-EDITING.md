@@ -271,3 +271,9 @@ Editor equivalent is forge rail followed by the text. Use reforge rail followed 
 * beam or pipe followed by two or more XYZ points, thickness and color
 
 Colors accept #rrggbb, brass, iron, wood, stone, glass, ice, cloth and alert. Use pane for transparent geometry. A single recipe accepts up to 8192 bytes and 128 expanded parts. Optional scale 0.1–20 is baked into geometry. Preview reports conservative bounds. Use maker_edit dry_run for full transaction checks. These are deterministic commands, with no external inference or worker launch.
+
+## Modular architecture for workers
+
+1. Query maker_catalog with `{"architecture":true,"query":""}` for names, or query `"scifi"`, `"window"` or `"*"` with max_parts, offset and limit for compact [style, piece, seed-zero part count] rows.
+2. Preview with maker_inspect `{"kit":{"id":"hall","text":"timber window door window / 3 roofs","seed":1}}`. Use the actual returned cost for nonzero seeds.
+3. Submit the same fields with op kit and an optional max_parts budget via maker_edit. At most 256 modules. Scale 0.25–4, yaw in degrees and position in metres. ID-floor-column starts at 0-0. Repeat counts 1–32 and / between rows. Mixed styles persist until changed. Plan holds open shells and props, without automatic connectivity or support checks.

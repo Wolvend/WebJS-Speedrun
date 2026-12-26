@@ -1,0 +1,313 @@
+//! A regular 4 x 3.2 m socket grid. Generate only the requested pieces.
+use super::*;
+const STYLES: [&str; 12] = [
+    "ancient",
+    "medieval",
+    "gothic",
+    "timber",
+    "renaissance",
+    "victorian",
+    "deco",
+    "industrial",
+    "brutalist",
+    "modern",
+    "scifi",
+    "horror",
+];
+const TYPES: [&str; 18] = [
+    "door", "window", "wall", "arch", "balcony", "shop", "corner", "arcade", "screen", "floor",
+    "roof", "stairs", "rail", "column", "bench", "lamp", "planter", "awning",
+];
+const COLORS: [[&str; 3]; 12] = [
+    ["#dcc7a3", "#f2e1bc", "#9b503b"],
+    ["#978879", "#584135", "#813528"],
+    ["#837e76", "#c2b7a3", "#4e3945"],
+    ["#e5cb9c", "#5f3928", "#a14d35"],
+    ["#cd956d", "#f1d8ae", "#456357"],
+    ["#924e3d", "#e6c498", "#345551"],
+    ["#e2ceb5", "#354946", "#cb9758"],
+    ["#965f46", "#354148", "#cc9439"],
+    ["#8c908c", "#444947", "#b4653c"],
+    ["#e0dfd9", "#444c55", "#9b7256"],
+    ["#445769", "#1d2a37", "#7ce5ee"],
+    ["#45504c", "#252c2e", "#c34a32"],
+];
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Plan {
+    id: String,
+    text: String,
+    #[serde(default)]
+    seed: u32,
+    #[serde(default)]
+    position: V,
+    #[serde(default)]
+    yaw: f32,
+    scale: Option<f32>,
+    max_parts: Option<usize>,
+}
+fn pattern(i: usize, p: &str, seed: u32) -> Result<builder::Definition> {
+    let mut lines = Vec::new();
+    let mut a = |s: &'static str| lines.push(s);
+    let v = loft::mix(seed) % 3;
+    let framed = matches!(
+        p,
+        "door" | "window" | "wall" | "arch" | "balcony" | "shop" | "corner" | "arcade" | "screen"
+    );
+    if framed {
+        a("box 0 .09 0 4 .18 4 A;box 0 3.1 0 4 .2 4 B");
+        if p == "wall" || p == "corner" {
+            a("box 0 1.59 1.88 4 2.82 .24 A");
+            if p == "corner" {
+                a("box 1.88 1.59 -.12 .24 2.82 3.76 A")
+            }
+        } else {
+            a("pair box 1.75 1.59 1.87 .5 2.82 .26 A;box 0 2.84 1.87 3 .32 .26 A");
+            match p{
+ "door"=>a("pair box 1.11 1.43 1.87 .78 2.5 .26 A;pair box .73 1.43 2 .1 2.5 .15 B;box 0 2.62 2 1.56 .12 .15 B"),
+ "arch"|"arcade"=>{a("archcap 0 2.08 1.87 3 1.2 .26 A;archrim 0 2.08 2.03 3 1.2 .15 B");if p=="arcade"{a("pair posts 1.64 1.59 -1.65 .32 2.82 .32 B;box 0 2.87 -1.65 3.6 .26 .38 B")}}
+ "balcony"=>a("box 0 .26 2.57 3 .16 1.14 B;box 0 1.34 3.07 3 .09 .09 C;pair box 1.45 1.34 2.54 .09 .09 1.06 C;row 9 posts -1.44 .83 3.07 .05 1 .05 .36 0 0 B;pair pane 1.45 .83 2.54 .04 1 1 B"),
+ "shop"=>a("pane 0 1.43 1.85 3 2.5 .08 glass;pair box .62 1.43 1.97 .07 2.5 .1 B;box 0 2.83 2.16 3.27 .19 .77 C;box 0 1.18 1.99 .045 .48 .06 B"),
+ "screen"=>a("row 9 box -1.36 1.43 1.92 .12 2.5 .32 .34 0 0 B 30"),
+ _=>{a("box 0 .55 1.87 3 .74 .26 A;pane 0 1.8 1.87 3 1.76 .07 glass;box 0 .91 2 3.16 .09 .34 B");
+ a(match v{0=>"pair box .5 1.8 1.96 .06 1.76 .12 B",1=>"box 0 1.8 1.96 .065 1.76 .12 B",_=>"row 4 box -.9 1.8 1.96 .05 1.76 .12 .6 0 0 B"})}
+ }
+        }
+        a(match i{
+ 0=>"pair columns 1.74 1.58 2.05 .32 2.8 .32 B;pair drum 1.74 2.89 2.05 .5 .2 .5 B;box 0 3.07 2.1 4 .11 .42 C",
+ 1=>"row 6 box -1.66 2.94 2.05 .29 .29 .29 .66 0 0 B;pair box 1.74 .58 2 .48 .8 .45 B",
+ 2=>"beam -1.56 2.55 2.17 0 3.15 2.17 1.56 2.55 2.17 .09 B;pair box 1.76 1.56 2.1 .23 2.77 .44 B;pair cone 1.76 2.99 2.1 .31 .4 .31 C",
+ 3=>"pair box 1.77 1.59 2.05 .18 2.82 .16 B;box 0 2.73 2.05 4 .15 .15 B;beam -1.78 1.92 2.08 -.9 2.73 2.08 .13 B;beam 1.78 1.92 2.08 .9 2.73 2.08 .13 B",
+ 4=>"pair box 1.68 1.61 2 .24 2.8 .24 B;box 0 2.82 2.01 3.8 .12 .36 B;box 0 3.05 2.05 4 .11 .52 B",
+ 5=>"pair box 1.74 1.56 2.02 .18 2.76 .16 B;row 8 box -1.68 2.9 2.05 .18 .18 .24 .48 0 0 B;box 0 3.07 2.06 4 .09 .36 C",
+ 6=>"pair box 1.6 1.68 2.05 .09 3 .18 C;pair box 1.8 1.57 2.05 .18 2.78 .22 B;row 3 box 0 2.76 2.05 3 .05 .11 0 .115 0 C",
+ 7=>"pair box 1.66 1.59 2.06 .13 2.82 .2 B;pipe -1.89 .18 2.14 -1.89 2.85 2.14 1.9 2.85 2.14 .09 C",
+ 8=>"pair box 1.72 1.59 2 .52 2.82 .82 A;box 0 2.98 2.21 4 .36 .75 A",
+ 9=>"box 0 2.98 2.15 4 .12 .85 A;pair box 1.6 1.59 2.02 .08 2.82 .14 C",
+ 10=>"pair box 1.68 1.59 2.09 .33 2.82 .32 B;pair box 1.68 1.57 2.26 .058 2.32 .04 C;beam -1.52 2.24 2.13 -1 2.83 2.13 1 2.83 2.13 1.52 2.24 2.13 .19 B;box 0 2.83 2.24 1.63 .042 .06 C",
+ _=>"pipe -1.75 .18 2.17 -1.75 2.89 2.17 1.75 2.89 2.17 1.75 .18 2.17 .17 B;row 3 box -.26 2.87 2.29 .17 .1 .08 .26 0 0 C;pair box 1.75 .47 2.16 .35 .57 .35 B"
+ });
+    } else {
+        match p{
+ "floor"=>a("box 0 .09 0 4 .18 4 A"),
+ "roof"=>{a("box 0 .1 0 4 .2 4 B");if i<=5{a("row 1 box 0 .24 0 4 .08 4 0 0 0 C;beam -2 .24 1.93 0 1.55 1.93 2 .24 1.93 .13 B;beam -2 .24 -1.93 0 1.55 -1.93 2 .24 -1.93 .13 B;box 0 1.56 0 .16 .15 4 C")}else{a("pair box 1.92 .4 0 .16 .4 4 A;box 0 .4 1.92 3.68 .4 .16 A;box 0 .4 -1.92 3.68 .4 .16 A;box -.6 .55 0 1.2 .7 1.6 B;row 5 box -.6 .91 -.6 1 .04 .12 0 0 .3 C")}}
+ "stairs"=>a("row 16 box 0 .1 1.875 1.8 .2 .25 0 .2 -.25 A;pair posts .86 .65 1.85 .06 .9 .06 B;pair posts .86 3.65 -1.9 .06 .9 .06 B;beam -.86 1.1 1.85 -.86 4.1 -1.9 .07 B;beam .86 1.1 1.85 .86 4.1 -1.9 .07 B"),
+ "rail"=>a("row 11 posts -1.92 .53 0 .05 1.06 .05 .384 0 0 B;box 0 1.08 0 4 .08 .1 C;box 0 .12 0 4 .08 .08 A"),
+ "column"=>a("cylinder 0 .12 0 .68 .24 .68 A;posts 0 1.6 0 .42 2.72 .42 B;drum 0 3.08 0 .72 .24 .72 A;drum 0 2.91 0 .55 .1 .55 C"),
+ "bench"=>a("pair box .71 .21 0 .1 .42 .52 B;row 4 box 0 .46 -.21 1.82 .08 .12 0 0 .14 A;pair box .71 .69 -.23 .07 .54 .07 B;box 0 .82 -.23 1.82 .22 .08 C"),
+ "lamp"=>a("drum 0 .13 0 .5 .26 .5 B;posts 0 1.24 0 .12 2 .12 B;drum 0 2.25 0 .54 .08 .54 A;drum 0 2.54 0 .38 .5 .38 C;cone 0 2.94 0 .67 .3 .67 B"),
+ "planter"=>a("drum 0 .31 0 .84 .62 .84 A;drum 0 .61 0 .92 .13 .92 B;fronds 0 1.07 0 1.22 .95 1.22 #598365"),
+ "awning"=>a("row 9 box -1.6 2.7 2.5 .4 .1 1.1 .4 0 0 C;pair box 1.72 1.32 2.96 .07 2.64 .07 B"),
+ _=>return Err(format!("Unknown piece {p}"))
+ }
+    }
+    let [wall, trim, accent] = COLORS[i];
+    let text = lines
+        .join(";")
+        .replace(" A", &format!(" {wall}"))
+        .replace(" B", &format!(" {trim}"))
+        .replace(" C", &format!(" {accent}"));
+    let mut def = super::forge::compile_text(text)?;
+    if p == "roof" && i <= 5 {
+        for sign in [-1., 1.] {
+            def.nodes.push(builder::Node::free(
+                format!("pitch{}", def.nodes.len()),
+                "box".into(),
+                [2.41, 0.11, 4.],
+                [sign, 0.9, 0.],
+                [0., 0., -sign * 33.2],
+                wall.into(),
+                0,
+            ));
+        }
+    }
+    Ok(def)
+}
+
+fn style(s: &str) -> Option<usize> {
+    let key = match s {
+        "roman" | "greek" => "ancient",
+        "tudor" => "timber",
+        "artdeco" => "deco",
+        "sci-fi" | "cyberpunk" | "future" => "scifi",
+        "creepy" => "horror",
+        "factory" => "industrial",
+        "castle" => "medieval",
+        _ => s,
+    };
+    STYLES.iter().position(|&v| v == key)
+}
+fn piece(p: &str) -> &str {
+    match p {
+        "roofs" => "roof",
+        "doors" | "entrance" | "entry" => "door",
+        "windows" => "window",
+        "balconies" => "balcony",
+        "store" => "shop",
+        "steps" => "stairs",
+        "pillar" => "column",
+        "railing" => "rail",
+        _ => p,
+    }
+}
+type Layout = Vec<(usize, String, usize, usize)>;
+impl Plan {
+    fn layout(&self) -> Result<Layout> {
+        if !valid_id(&self.id)
+            || self.id.len() > 38
+            || self.text.len() > 1024
+            || !range(self.scale.unwrap_or(1.), 0.25, 4.)
+            || !range(self.yaw, -360., 360.)
+            || !self.position.iter().all(|&x| range(x, -32000., 32000.))
+        {
+            return Err("Check kit ID, text, scale or pose".into());
+        }
+        let mut jobs = vec![];
+        let mut theme = None;
+        let text = self
+            .text
+            .to_lowercase()
+            .replace("sci fi", "scifi")
+            .replace("art deco", "deco");
+        for (floor, row) in text.split('/').enumerate() {
+            let mut col = 0;
+            let mut count = None;
+            for word in row
+                .split(|c: char| c.is_whitespace() || c == ',')
+                .filter(|v| !v.is_empty())
+            {
+                if let Some(i) = style(word) {
+                    theme = Some(i);
+                    continue;
+                }
+                if matches!(word, "a" | "an" | "and" | "with" | "then") {
+                    continue;
+                }
+                if let Ok(n) = word.parse::<usize>() {
+                    if !(1..=32).contains(&n) || count.replace(n).is_some() {
+                        return Err("Repeat 1..32".into());
+                    }
+                    continue;
+                }
+                let key = piece(word);
+                if !TYPES.contains(&key) {
+                    return Err(format!(
+                        "Unknown piece {key}. Use maker_catalog architecture"
+                    ));
+                }
+                for _ in 0..count.take().unwrap_or(1) {
+                    if jobs.len() >= 256 {
+                        return Err("Maximum 256 modules".into());
+                    }
+                    jobs.push((theme.unwrap_or(9), key.to_owned(), col, floor));
+                    col += 1;
+                }
+            }
+            if col == 0 || count.is_some() {
+                return Err("Every row needs complete pieces".into());
+            }
+        }
+        Ok(jobs)
+    }
+    fn prepare(&self) -> Result<(Layout, BTreeMap<String, builder::Definition>, usize)> {
+        let jobs = self.layout()?;
+        let mut defs = BTreeMap::new();
+        let mut total = 0;
+        for (i, k, _, _) in &jobs {
+            let key = format!("{i}-{k}");
+            if !defs.contains_key(&key) {
+                defs.insert(key.clone(), pattern(*i, k, self.seed)?);
+            }
+            total += defs[&key].nodes.len();
+        }
+        if total > self.max_parts.unwrap_or(32768) {
+            return Err(format!("Needs {total} parts"));
+        }
+        Ok((jobs, defs, total))
+    }
+    pub fn preview(&self) -> Result<Value> {
+        let (jobs, defs, total) = self.prepare()?;
+        Ok(
+            json!({"modules":jobs.len(),"definitions":defs.len(),"parts":total,"pitch_m":[4.*self.scale.unwrap_or(1.),3.2*self.scale.unwrap_or(1.)]}),
+        )
+    }
+    pub fn build(self, p: &mut Project) -> Result<()> {
+        let (jobs, defs, _) = self.prepare()?;
+        for (key, def) in defs {
+            let name = format!("kit-{}-{key}", self.id);
+            if p.models.contains_key(&name) {
+                return Err("Choose a fresh kit id".into());
+            }
+            builder::define(p, name, def)?;
+        }
+        let scale = self.scale.unwrap_or(1.);
+        for (i, k, x, y) in jobs {
+            let v = rotate_y(
+                [4. * x as f32 * scale, 3.2 * y as f32 * scale, 0.],
+                self.yaw,
+            );
+            let mut o = Object::new(
+                &format!("{}-{y}-{x}", self.id),
+                &format!("kit-{}-{i}-{k}", self.id),
+                std::array::from_fn(|j| self.position[j] + v[j]),
+            );
+            o.yaw = self.yaw;
+            o.scale = scale;
+            insert(&mut p.objects, o)?;
+        }
+        Ok(())
+    }
+}
+pub fn catalog(q: &str, limit: usize, offset: usize, budget: usize) -> Result<Value> {
+    if q.is_empty() {
+        return Ok(json!({"styles":STYLES,"pieces":TYPES,"combinations":STYLES.len()*TYPES.len()}));
+    }
+    let q = q.to_lowercase();
+    let mut rows = vec![];
+    for (i, s) in STYLES.iter().enumerate() {
+        for k in TYPES {
+            if !q
+                .split_whitespace()
+                .all(|w| w == "*" || style(w) == Some(i) || s.contains(w) || k.contains(piece(w)))
+            {
+                continue;
+            }
+            let cost = pattern(i, k, 0)?.nodes.len();
+            if cost <= budget {
+                rows.push(json!([s, k, cost]));
+            }
+        }
+    }
+    Ok(
+        json!({"total":rows.len(),"items":rows.into_iter().skip(offset).take(limit).collect::<Vec<_>>()}),
+    )
+}
+pub fn sheet(theme: &str, page: usize) -> Result<Value> {
+    let i = style(theme).ok_or("Unknown style")?;
+    let mut out = vec![];
+    for piece in TYPES.iter().skip(page.saturating_mul(9)).take(9) {
+        let parts = builder::resolve(&pattern(i, piece, 0)?, &Default::default(), 4)?;
+        out.push(json!({"piece":piece,"parts":parts}))
+    }
+    Ok(json!(out))
+}
+#[test]
+fn all_modules() {
+    for i in 0..STYLES.len() {
+        for p in TYPES {
+            for seed in [0, 1, 22] {
+                let d = pattern(i, p, seed).unwrap_or_else(|e| panic!("{i} {p} {e}"));
+                assert!(d.nodes.len() <= 32,"{i} {p} {}",d.nodes.len());
+                builder::resolve(&d, &Default::default(), 4).unwrap();
+            }
+        }
+    }
+    let plan: Plan = serde_json::from_value(
+        json!({"id":"test","text":"medieval window door window / 3 gothic windows / 3 roof"}),
+    )
+    .unwrap();
+    let mut p = Project::empty();
+    plan.build(&mut p).unwrap();
+    assert_eq!(p.objects.len(), 9);
+    assert_eq!(p.models.len(), 4);
+}

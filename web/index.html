@@ -45,6 +45,13 @@
 <div id="mb-library-status" role="status" aria-live="polite"></div>
 </details>
 </dialog>
+<dialog id="module-book" aria-label="Architecture">
+<div class="pane-head"><h2>Architecture</h2><button id="book-close">Close</button></div>
+<div class="pane-head"><select id="book-style" aria-label="Style"></select><select id="book-page" aria-label="Type"><option value="0">Fronts</option><option value="1">Structure and props</option></select></div>
+<div id="book-grid"></div>
+<form id="book-form"><input aria-label="Plan" id="book-plan" placeholder="window door window / 3 windows / 3 roofs" required><button>Build</button></form>
+<p id="book-status">Pick pieces to append. Use / to start the next floor.</p>
+</dialog>
 <dialog id="elevations" aria-label="Façade pieces">
  <div class="pane-head"><h2>Façade pieces</h2><button id="elev-close">Close</button></div>
  <div class="pane-head"><select id="elev-page" aria-label="Piece family"><option value="0">Façade kit</option><option value="1">Windows · 1</option><option value="2">Windows · 2</option></select><select id="elev-finish" aria-label="Finish"><option value="limestone">Limestone</option><option value="brick">Brick</option><option value="graphite">Graphite</option></select>

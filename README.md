@@ -342,3 +342,14 @@ The local pairwise ranker scores five density levels using clear room area. It s
 ### Fast modeling
 
 Try `forge shrine ancient shrine` or `forge fence row 8 posts at 0 1 0 size .1 2 .1 step 1 0 0 iron`. Use the same text through virtual MCP. See [worker commands](AGENT-EDITING.md#build-a-model-from-short-phrases).
+
+### Architecture catalog
+
+Open Build → Architecture or type `models`. Select a style, click pieces in order, then use / between floors. Try `kit arcade gothic shop arch door / window balcony window / 3 roofs`. Style names can change anywhere in a row. The first module sits at the view target. The grid advances 4 m along local X and 3.2 m per floor. Faces look along +Z. These are open construction pieces. Plan the side and back walls separately. Seed changes window divisions. Repeated pieces in one plan share editable geometry.
+
+| Styles | Pieces |
+| --- | --- |
+| ancient, medieval, gothic, timber, renaissance, victorian | door, window, wall, arch, balcony, shop, corner, arcade, screen |
+| deco, industrial, brutalist, modern, scifi, horror | floor, roof, stairs, rail, column, bench, lamp, planter, awning |
+
+Any style works with any piece. Structural and furniture models share geometry across multiple styles. The 216 combinations include palette variants.

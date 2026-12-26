@@ -20,6 +20,7 @@ mod traverse;
 mod spatial;
 mod rank;
 mod forge;
+mod kit;
 mod stairs;
 mod interiors;
 mod mcp;
@@ -209,6 +210,7 @@ struct AtRevision { base_revision: u64 }
 #[derive(Debug, Deserialize)]
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
+    Kit(kit::Plan),
     Forge(forge::Recipe),
     Arrange(arrange::Request),
     Scheme(scheme::Scheme),
@@ -416,7 +418,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         Op::Compose(r)=>spatial::build(objects,r)?,
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Lift{..}|Op::Forge(_)|Op::FacadeKit(_)|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::PreferProps(_)|Op::ResetPropTaste|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Lift{..}|Op::Kit(_)|Op::Forge(_)|Op::FacadeKit(_)|Op::Scheme(_)|Op::Arrange(_)|Op::PreferRooms(_)|Op::PreferProps(_)|Op::ResetPropTaste|Op::ResetRoomTaste|Op::PreferTower(_)|Op::ResetTowerTaste|Op::Prefer(_)|Op::ResetTaste|Op::Loft(_)|Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -570,6 +572,7 @@ impl State {
                 }
                 Op::Key{id,frame,value}=>motion::key(&mut next,id,frame,value)?,
                 Op::Clear=>{next.objects.clear();next.timeline=Default::default();}
+                Op::Kit(r)=>r.build(&mut next)?,
                 Op::Forge(r)=>r.build(&mut next)?,
                 Op::FacadeKit(r)=>r.build(&mut next)?,
                 Op::Scheme(r)=>r.build(&mut next)?,
@@ -726,6 +729,7 @@ fn handle(mut req:Request,state:&mut State,host:&str,ushbar:Option<&str>) {
                     Err(error)=>json_response(req,422,json!({"error":error})),
                 }
             }
+            "/api/modules"=>json_response(req,200,kit::catalog("",24,0,32).unwrap()),
             "/api/kits"=>json_response(req,200,library::search_kits("",128)),
             "/api/catalog"=>{
                 let rows:Vec<_>=catalog().iter().map(|p|{
@@ -762,6 +766,15 @@ fn handle(mut req:Request,state:&mut State,host:&str,ushbar:Option<&str>) {
             vision::selection(&state.project,&query.ids,query.view,query.lighting,json!({"revision":query.revision}))
         });
         match result {
+            Ok(data)=>json_response(req,200,data),
+            Err(error)=>json_response(req,422,json!({"error":error})),
+        }
+        return;
+    }
+    if url=="/api/module-sheet" {
+        #[derive(Deserialize)] #[serde(deny_unknown_fields)]
+        struct Sheet{style:String,page:usize}
+        match body::<Sheet>(&mut req).and_then(|s|kit::sheet(&s.style,s.page)){
             Ok(data)=>json_response(req,200,data),
             Err(error)=>json_response(req,422,json!({"error":error})),
         }

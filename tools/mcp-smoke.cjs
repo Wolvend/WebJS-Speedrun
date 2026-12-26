@@ -64,6 +64,15 @@ async function run(){
         assert.equal(check.isError,false,kind+' '+bays+'x'+floors+JSON.stringify(check).slice(0,160));
       }
     }
+    const book=data(await rpc('maker_catalog',{architecture:true,query:''}));
+    assert.equal(book.combinations,216);
+    const cheap=data(await rpc('maker_catalog',{architecture:true,query:'modern',max_parts:6}));
+    assert.ok(cheap.items.length && cheap.items.every(x=>x[2]<=6));
+    const kitPlan={id:'street',text:'medieval window door window / 3 windows / 3 roofs'};
+    const cost=data(await rpc('maker_inspect',{kit:kitPlan}));
+    assert.equal(cost.modules,9);assert.equal(cost.definitions,3);
+    assert.equal((await dry({op:'kit',...kitPlan,max_parts:cost.parts})).isError,false);
+    assert.equal((await dry({op:'kit',...kitPlan,max_parts:cost.parts-1})).isError,true);
     const forge={id:'study',text:'ring 8 columns at 0 1 0 size .2 2 .2 radius 2 stone'};
     assert.equal(data(await rpc('maker_inspect',{forge})).parts,8);
     const times=[];

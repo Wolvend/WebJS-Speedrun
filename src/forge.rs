@@ -295,3 +295,15 @@ fn forge_limits() {
         assert!(recipe(s).inspect().is_err())
     }
 }
+
+pub(super) fn compile_text(text: String) -> Result<builder::Definition> {
+    Recipe {
+        id: "kit".into(),
+        text,
+        position: [0.; 3],
+        yaw: 0.,
+        replace: false,
+        scale: None,
+    }
+    .compile()
+}

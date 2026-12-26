@@ -1113,6 +1113,12 @@ async function command(text){
   const [verb,...args]=raw.split(/\s+/);
   if(verb==='undo'||verb==='redo')return perform(verb);
   if(verb==='frame')return frame();
+  if(verb==='models'||verb==='architecture')return openBook();
+  if(verb==='kit'){
+    const [id,...pieces]=args;
+    await change([{op:'kit',id,text:pieces.join(' '),position:[target.x,0,target.z]}]);
+    select(id+'-0-0');return;
+  }
   if(verb==='forge'||verb==='reforge'){
     const [id,...recipe]=args;
     if(!id||!recipe.length)throw Error('forge tower ring 8 posts at 0 1 0 size .1 2 .1 radius 2 wood');
@@ -1799,6 +1805,7 @@ const actions={
     ['Model builder',()=>openBuilder()],
     ['Modular blocks',()=>setTool('blocks')],
     ['World generator',openGenerator],
+    ['Architecture',()=>run(openBook)],
     ['Façade pieces',()=>run(openElevations)],
     ['Walk routes',()=>run(()=>openWalk())],
     ['Tower studies',()=>openStudies('',true)],
@@ -2962,3 +2969,33 @@ function drawElevations(rows){
     renderer.clippingPlanes=planes;renderer.setPixelRatio(ratio);renderer.setSize(old.x,old.y,false);invalidate();
   }
 }
+
+let bookTicket=0;
+async function openBook(){
+ const ticket=++bookTicket,dialog=$('module-book'),style=$('book-style'),grid=$('book-grid');
+ if(!dialog.open)dialog.showModal();
+ if(!style.options.length){
+  const data=await api('/api/modules');
+  if(ticket!==bookTicket)return;
+  for(const name of data.styles)style.add(new Option(name,name));
+ }
+ const rows=await api('/api/module-sheet',{style:style.value,page:+$('book-page').value});
+ if(ticket!==bookTicket||!dialog.open)return;
+ grid.replaceChildren();
+ for(const {piece,canvas,count} of drawElevations(rows)){
+  const b=document.createElement('button');b.type='button';b.append(canvas,piece+' · '+count);
+  b.onclick=()=>{const input=$('book-plan');input.value=(input.value+' '+piece).trim();input.focus()};
+  grid.append(b);
+ }
+}
+$('book-close').onclick=()=>$('module-book').close();
+$('book-style').onchange=$('book-page').onchange=()=>run(openBook);
+$('book-form').onsubmit=async e=>{
+ e.preventDefault();
+ const button=e.target.querySelector('button');button.disabled=true;
+ try{
+  await command('kit '+unique('wing')+' '+$('book-style').value+' '+$('book-plan').value);
+  $('module-book').close();
+ }catch(error){$('book-status').textContent=error.message}
+ finally{button.disabled=false}
+};
