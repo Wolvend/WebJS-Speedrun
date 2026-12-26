@@ -49,7 +49,7 @@
 <div class="pane-head"><h2>World generator</h2><button id="gen-close">Cancel</button></div>
 <canvas id="gen-view" width="840" height="432"></canvas>
 <div class="gen-controls">
-<label>Landscape<select id="gen-layout"><option value="ribbon">Ribbon towers · exterior</option><option value="wildcard">Wildcard</option><option value="forest">Forest</option><option value="river">River</option><option value="coast">Coast</option><option value="port">Port</option><option value="mountain">Mountains</option><option value="fringe">Woodland edge</option><option value="village">Village</option><option value="city">City</option><option value="megacity">Megacity</option></select></label>
+<label>Landscape<select id="gen-layout"><option value="ribbon">Ribbon towers</option><option value="wildcard">Wildcard</option><option value="forest">Forest</option><option value="river">River</option><option value="coast">Coast</option><option value="port">Port</option><option value="mountain">Mountains</option><option value="fringe">Woodland edge</option><option value="village">Village</option><option value="city">City</option><option value="megacity">Megacity</option></select></label>
 <label>Seed<input type="number" id="gen-seed" value="40" min="0" max="4294967295"></label>
 <label>Color seed<input type="number" id="gen-paint" min="0" max="4294967295" placeholder="Automatic"></label>
 <label><span>Roundabouts <output id="gen-frequency">0%</output></span><input type="range" data-streets id="gen-circle" aria-label="Roundabout chance per region" title="Chance of one roundabout per eligible region" min="0" max="100" value="0"></label>
@@ -120,7 +120,7 @@
       <div id="block-fields" hidden>
         <label>Build mode<select id="block-mode"><option value="join">Extend selection</option><option value="row">New row</option><option value="plan">Building plan</option><option value="refit">Refit selected room</option><option value="wildcard">Procedural architecture</option></select></label>
         <div id="architecture" hidden>
-          <label>Shape<select id="mass"><option value="ribbon">Ribbon towers · exterior</option><option value="wildcard">Wildcard</option><option value="terraces">Garden steps</option><option value="courtyard">Courtyard</option><option value="gables">Gabled row</option><option value="spire">Spire</option></select></label>
+          <label>Shape<select id="mass"><option value="ribbon">Ribbon towers</option><option value="wildcard">Wildcard</option><option value="terraces">Garden steps</option><option value="courtyard">Courtyard</option><option value="gables">Gabled row</option><option value="spire">Spire</option></select></label>
           <label>Density <span id="density-label"></span><input type="range" min="0" max="100" value="55" id="mass-density"></label>
           <button type="button" id="roll-mass">Roll new seed</button>
         </div>

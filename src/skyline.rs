@@ -43,7 +43,7 @@ pub fn build(p: &mut Project, r: Recipe) -> Result<()> {
         r.style
     };
     if style == Ribbon {
-        return ribbon::build(p, &r.id, r.position, r.yaw, r.density, seed);
+        return ribbon::build(p, &r.id, r.position, r.yaw, r.density, seed, r.room);
     }
     let (accent, cap) = [
         ("#be5734", "#323c42"),

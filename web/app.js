@@ -217,6 +217,11 @@ standard.onBeforeCompile=shader=>{
       normal=normalize(normal-.38*roll*(normalize(dx)*dFdx(inset)/max(length(dx),.0001)+normalize(dy)*dFdy(inset)/max(length(dy),.0001)));
     }
   `).replace('#include <opaque_fragment>',`
+    if(detail && abs(surface+3.)<.25){
+      vec3 ray=reflect(-normalize(vViewPosition),normal);
+      float sky=smoothstep(-.45,.4,(vec4(ray,0.)*viewMatrix).y);
+      outgoingLight=mix(outgoingLight,vec3(.38,.59,.76),.12+.42*sky);
+    }
     if(surface>1.) outgoingLight+=vec3(1.55,.64,.19)*(surface-1.);
     if(abs(surface+1.)<.25 && useMirror && abs(worldPoint.y-waterY)<.015){
       vec4 clip=mirrorVP*vec4(worldPoint,1.);
@@ -409,7 +414,8 @@ function buildMesh(batch,material,source=objects){
       }else if((type==='apartment-stack'||type==='twin-tower') && o.color==='#5e8a9a'){
         const n=Math.sin(o.p[0]*12.99+o.p[1]*78.23+o.p[2]*41.7)*43758.54;
         finish[i]=.5+Math.max(0,n-Math.floor(n)-.7)*5;
-      }else if(o.color==='#ffc478')finish[i]=1.6;
+      }else if(o.color==='#395867'&&batch.shape==='box'&&Math.abs(o.s[2]-.052)<.0001)finish[i]=-3;
+      else if(o.color==='#ffc478')finish[i]=1.6;
       else if(!batch.heights && batch.shape==='box' && Math.min(...o.s)>.09 && Math.max(...o.s)>1)finish[i]=-2;
     }
     ids.push(o.id);
@@ -1367,7 +1373,7 @@ function clearDraft(){
   $('commit-draft').disabled=true;
   for(const mesh of [...previewGroup.children]){
     mesh.removeFromParent();
-    if(mesh.userData.terrain)mesh.geometry.dispose();
+    if(mesh.userData.terrain||mesh.material===standard)mesh.geometry.dispose();
     mesh.dispose();
   }
   invalidate();
@@ -1412,7 +1418,7 @@ function blockOp(){
   const room=$('block-room').value,seed=$('block-seed').valueAsNumber;
   if(refit)return {op:'furnish',id:selected,room,seed};
   const op={op:'build',id:unique('block'),room,seed},turn=+$('block-turn').value;
-  $('block-room').disabled=wild&&$('mass').value==='ribbon';
+
   if(wild)return {...op,op:'skyline',style:$('mass').value,density:+$('mass-density').value/100,position:blockOrigin,yaw:turn*90};
   if(join){op.target=selected;op.turn=turn}
   else{op.position=blockOrigin;op.yaw=turn*90}
