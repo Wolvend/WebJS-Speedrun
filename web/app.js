@@ -555,17 +555,14 @@ function channelMesh(g,land){
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   g.deleteAttribute('normal');
 }
-function buildMesh(batch,material,source=objects){
-
-  let geometry=geometries[batch.shape];
-  if(batch.heights){
-    const side=Math.sqrt(batch.heights.length);
-    geometry=new THREE.PlaneGeometry(1,1,side-1,side-1);
+function terrainGeometry(heights,land){
+    const side=Math.sqrt(heights.length);
+    const geometry=new THREE.PlaneGeometry(1,1,side-1,side-1);
     geometry.rotateX(-Math.PI/2);
     const positions=geometry.attributes.position;
-    batch.heights.forEach((y,i)=>positions.setY(i,y));
-    channelMesh(geometry,source[batch.instances[0].id]);
-    const bake=source[batch.instances[0].id]?.daylight;
+    heights.forEach((y,i)=>positions.setY(i,y));
+    channelMesh(geometry,land);
+    const bake=land?.daylight;
     const sky=new Uint8Array(geometry.attributes.position.count).fill(255);
     if(bake)sky.set(bake);
     geometry.setAttribute('bakedSky',new THREE.BufferAttribute(sky,1,true));
@@ -577,6 +574,75 @@ function buildMesh(batch,material,source=objects){
       if(k<side||k>=positions.count-side)normals.setZ(k,0);
     }
     geometry.normalizeNormals();
+    return geometry;
+}
+
+// Split only the coarse triangle touching each shared edge. The lateral tiles
+// start 640 m before the fine grid, partway through a 100 m cell.
+function stitchHorizon(g,id,source){
+  const match=/^(.*)-far([013])$/.exec(id);
+  const land=source[id];
+  if(!match||land?.scale!==32||land.yaw||!land.mountain)return;
+  const top=match[2]==='3',right=match[2]==='0';
+  const axis=top?0:2,cross=2-axis,edge=top||!right?-.5:.5;
+  const attrs=g.attributes, data={},pins=new Map(),seen=new Set();
+  for(const name of Object.keys(attrs))data[name]=Array.from(attrs[name].array);
+  for(let n=0;n<(top?5:4);n++){
+    const tile=source[match[1]+'-range'+(top?3:n)+'-'+(top?n-2:right?-2:2)];
+    if(tile?.scale!==6.4||tile.yaw||tile.heights?.length!==1089||
+       tile.position[cross]!==land.position[cross]+edge*3840||
+       tile.position[axis]!==land.position[axis]+640*n-(top?1280:640))continue;
+    // Use the same builder for bank subdivisions, normals and baked lighting.
+    const fine=terrainGeometry(tile.heights,tile),a=fine.attributes;
+    for(let i=0;i<a.position.count;i++){
+      const v=a.position.array.subarray(i*3,i*3+3);
+      if(v[cross]!==-edge||a.uv.getX(i)===-2)continue;
+      const u=(tile.position[axis]-land.position[axis]+640*v[axis]+1600)/100;
+      if(seen.has(u))continue;
+      seen.add(u);
+      const cell=Math.floor(u),start=top?cell:cell*33+(right?32:0);
+      const vertex=u===cell?start:data.position.length/3;
+      if(u!==cell){
+        if(!pins.has(start))pins.set(start,[]);
+        pins.get(start).push({u,vertex});
+      }
+      const x=top?u/32-.5:edge,z=top?edge:u/32-.5;
+      const y=(tile.position[1]-land.position[1]+6.4*v[1])/32;
+      data.position[3*vertex]=x;data.position[3*vertex+1]=y;data.position[3*vertex+2]=z;
+      data.uv[2*vertex]=x+.5;data.uv[2*vertex+1]=.5-z;
+      data.bakedSky[vertex]=a.bakedSky.array[i];
+      for(let d=0;d<3;d++)data.normal[3*vertex+d]=a.normal.array[i*3+d];
+    }
+    fine.dispose();
+  }
+  if(!pins.size)return;
+  const original=g.index.array,out=[];
+  for(let i=0;i<original.length;i+=3){
+    let split=false;
+    for(let j=0;j<3;j++){
+      let a=original[i+j],b=original[i+(j+1)%3],c=original[i+(j+2)%3];
+      if(Math.abs(a-b)!==(top?1:33))continue;
+      const path=pins.get(Math.min(a,b));
+      if(!path)continue;
+      path.sort((l,r)=>(l.u-r.u)*(b-a));
+      for(const {vertex} of path){out.push(a,vertex,c);a=vertex;}
+      out.push(a,b,c);split=true;break;
+    }
+    if(!split)out.push(original[i],original[i+1],original[i+2]);
+  }
+  g.setIndex(out);
+  for(const [name,attr] of Object.entries(attrs)){
+    g.setAttribute(name,new THREE.BufferAttribute(new attr.array.constructor(data[name]),attr.itemSize,attr.normalized));
+  }
+}
+
+function buildMesh(batch,material,source=objects){
+
+  let geometry=geometries[batch.shape];
+  if(batch.heights){
+    const id=batch.instances[0].id;
+    geometry=terrainGeometry(batch.heights,source[id]);
+    stitchHorizon(geometry,id,source);
   }
   const mesh=new THREE.InstancedMesh(geometry,material,batch.instances.length);
   const finish=material===standard?new Float32Array(mesh.count):null;
