@@ -28,6 +28,19 @@
 <label>Visible from level <input type="number" id="mb-min" min="0" max="4"></label>
 <button id="mb-reset">Restore inherited values</button></div></div>
 <div class="mb-bar"><span id="mb-note" role="status"></span><button id="mb-place">Place another</button><button id="mb-save" class="accent">Create and place</button></div>
+<details id="mb-library">
+<summary>Local model library</summary>
+<div class="mb-library-row">
+<input id="mb-library-search" type="search" aria-label="Search local models" placeholder="Search names or tags">
+<select id="mb-library-results" aria-label="Saved models" disabled></select>
+<button id="mb-library-load" type="button" disabled>Load as new draft</button>
+</div>
+<div class="mb-library-row">
+<input id="mb-library-tags" aria-label="Library tags" maxlength="120" placeholder="Tags (optional)">
+<button id="mb-library-save" type="button" disabled>Save family to library</button>
+</div>
+<div id="mb-library-status" role="status" aria-live="polite"></div>
+</details>
 </dialog>
 <dialog id="generator" aria-label="World generator">
 <div class="pane-head"><h2>World generator</h2><button id="gen-close">Cancel</button></div>

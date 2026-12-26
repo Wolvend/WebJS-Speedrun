@@ -93,7 +93,7 @@ fn angles(b: Basis) -> V {
     };
     [x, y, z].map(f32::to_degrees)
 }
-fn resolve(def: &Definition, overrides: &Overrides, level: u8) -> Result<Vec<Part>> {
+pub(super) fn resolve(def: &Definition, overrides: &Overrides, level: u8) -> Result<Vec<Part>> {
     if def.version != 1 || !(1..=128).contains(&def.nodes.len()) || level > 4 {
         return Err("Use model version 1, 1..128 nodes and detail 0..4".into());
     }

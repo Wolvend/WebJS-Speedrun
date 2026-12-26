@@ -1962,8 +1962,8 @@ function starter(){
 function options(el,pairs){el.replaceChildren(...pairs.map(([v,text])=>new Option(text,v)))}
 function setFamily(key){
  const s=studio;
- s.new=!s.models[key];s.key=key;
- s.def=structuredClone(s.models[key]??(key===':blank'?{version:1,nodes:starter().nodes.slice(0,1)}:starter()));
+ s.new=!Object.hasOwn(s.models,key);s.key=key;
+ s.def=structuredClone(!s.new?s.models[key]:(key===':blank'?{version:1,nodes:starter().nodes.slice(0,1)}:starter()));
  s.local=Boolean(s.object&&key===s.object.prefab);
  mb('scope').value=s.local?'one':'family';mb('scope').disabled=!s.local;
  mb('name').disabled=!s.new;
@@ -1976,12 +1976,118 @@ function setFamily(key){
 }
 async function openBuilder(id){
  const data=await api('/api/models');
- studio={...data,object:objects[id],angle:.64,pitch:.38};
+ if($('builder').open)return;
+ studio={...data,object:objects[id],angle:.64,pitch:.38,library:{search:0,load:0,matches:[]}};
  options(mb('family'),[[':handler','New · cargo handler'],[':blank','New · blank'],...Object.keys(data.models).map(k=>[k,k])]);
  mb('family').value=studio.object?.prefab??':handler';
+ mb('library').open=false;
+ mb('library-search').value=mb('library-tags').value='';
+ options(mb('library-results'),[['','Search the library']]);
+ mb('library-status').textContent='';
  $('builder').showModal();setFamily(mb('family').value);
+ updateLibraryControls();
 }
 const isLocal=()=>mb('scope').value==='one';
+const isBuilderActive=s=>s===studio&&$('builder').open;
+function updateLibraryControls(){
+ const library=studio.library;
+ const ready=library.enabled===true&&!library.searching;
+ mb('library-results').disabled=!ready||!library.matches.length;
+ mb('library-load').disabled=!ready||!mb('library-results').value||library.loading||library.committing;
+ mb('library-save').disabled=!library.enabled||isLocal()||mb('save').disabled||library.saving;
+ mb('library-tags').disabled=library.enabled===false||isLocal();
+}
+async function searchLibrary(delay=0,message=''){
+ const s=studio,library=s.library,ticket=++library.search;
+ ++library.load;
+ library.loading=false;
+ clearTimeout(library.timer);
+ const q=mb('library-search').value.trim();
+ library.searching=true;
+ updateLibraryControls();
+ mb('library-status').textContent=message||'Searching…';
+ library.timer=setTimeout(async()=>{
+   try{
+     const result=await api('/api/assets?'+new URLSearchParams({q}));
+     if(!isBuilderActive(s)||library.search!==ticket)return;
+     library.enabled=result.enabled===true;
+     library.matches=result.matches??[];
+     const matches=library.matches.map(({key,name,tags,count,size_m})=>[
+       key,[name+' · '+key.slice(0,6),tags,`${count} parts`,Array.isArray(size_m)?size_m.join(' × ')+' m':''].filter(Boolean).join(' · ')
+     ]);
+     options(mb('library-results'),[['',matches.length?'Select a saved model':'No saved models found'],...matches]);
+     mb('library-status').textContent=library.enabled?(message||(matches.length?'':'No matching models.')):'The local library is unavailable.';
+   }catch(e){
+     if(!isBuilderActive(s)||library.search!==ticket)return;
+     library.matches=[];
+     options(mb('library-results'),[['','Library search failed']]);
+     mb('library-status').textContent=e.message;
+   }finally{
+     if(isBuilderActive(s)&&library.search===ticket){
+       library.searching=false;
+       updateLibraryControls();
+     }
+   }
+ },delay);
+}
+async function saveLibraryModel(){
+ const s=studio,library=s.library,name=mb('name').value.trim();
+ if(!/^[A-Za-z0-9_-]{1,64}$/.test(name)){
+   mb('library-status').textContent='Use 1–64 letters, numbers, underscores or hyphens for the family ID.';
+   mb('name').focus();
+   return;
+ }
+ library.saving=true;
+ updateLibraryControls();
+ mb('library-status').textContent='Saving family…';
+ try{
+   const {created}=await api('/api/assets',{name,tags:mb('library-tags').value.trim(),definition:s.def});
+   if(isBuilderActive(s))searchLibrary(0,created?'Saved '+name+' to the library.':'Reused existing model. Name and tags saved.');
+ }catch(e){
+   if(isBuilderActive(s))mb('library-status').textContent=e.message;
+ }finally{
+   library.saving=false;
+   if(isBuilderActive(s))updateLibraryControls();
+ }
+}
+async function loadLibraryModel(){
+ const s=studio,library=s.library,ticket=++library.load,preview=s.ticket;
+ const selected=library.matches[mb('library-results').selectedIndex-1];
+ if(!selected)return;
+ library.loading=true;
+ updateLibraryControls();
+ mb('library-status').textContent='Loading family…';
+ try{
+   const {definition}=await api('/api/asset?'+new URLSearchParams({key:selected.key}));
+   if(!isBuilderActive(s)||library.load!==ticket)return;
+   if(s.ticket!==preview){
+     mb('library-status').textContent='The draft changed. Select Load as new draft to try again.';
+     return;
+   }
+   s.new=true;s.local=false;s.idx=0;s.patches={};s.def=definition;
+   mb('family').querySelector('option[value=":library"]')?.remove();
+   mb('family').add(new Option('Library draft · '+selected.name,':library'),0);
+   mb('family').value=':library';
+   mb('scope').value='family';mb('scope').disabled=true;
+   let name=selected.name,i=2;
+   while(Object.hasOwn(s.models,name)){
+     const suffix='-'+i++;
+     name=selected.name.slice(0,64-suffix.length)+suffix;
+   }
+   mb('name').value=name;mb('name').disabled=false;
+   mb('detail').value=4;
+   mb('library-tags').value=selected.tags??'';
+   showPart();
+   mb('library-status').textContent='Loaded '+selected.name+' as a new draft.';
+ }catch(e){
+   if(isBuilderActive(s)&&library.load===ticket)mb('library-status').textContent=e.message;
+ }finally{
+   if(isBuilderActive(s)&&library.load===ticket){
+     library.loading=false;
+     updateLibraryControls();
+   }
+ }
+}
 function currentNode(){
  const n=studio.def.nodes[studio.idx];
  return isLocal()?{...n,...studio.patches[n.id]}:n;
@@ -2035,10 +2141,11 @@ function previewModel(){
  const s=studio;clearTimeout(s.timer);
  const ticket=s.ticket=(s.ticket||0)+1;
  mb('save').disabled=mb('place').disabled=true;
+ updateLibraryControls();
  s.timer=setTimeout(async()=>{
  try{
    const data=await api('/api/model-preview',{definition:s.def,level:+mb('detail').value,overrides:isLocal()?s.patches:{}});
-   if(s!==studio||s.ticket!==ticket)return;
+   if(!isBuilderActive(s)||s.ticket!==ticket)return;
    releaseStudio(s);
    const scene=s.scene=new THREE.Scene();scene.background=new THREE.Color('#212832');
    const sun=new THREE.DirectionalLight('#ffe4c2',3.1);sun.position.set(4,8,5);
@@ -2053,7 +2160,8 @@ function previewModel(){
    mb('count').textContent=data.parts.length+' / '+s.def.nodes.length+' parts · L'+mb('detail').value;
    mb('note').textContent=size.toArray().map(x=>x.toFixed(2)).join(' × ')+' m · '+(isLocal()?'Local overrides':s.new?'New definition':'All linked instances');
    mb('save').disabled=mb('place').disabled=false;
- }catch(e){if(studio===s&&s.ticket===ticket)mb('note').textContent=e.message}
+   updateLibraryControls();
+ }catch(e){if(isBuilderActive(s)&&s.ticket===ticket)mb('note').textContent=e.message}
  },65);
 }
 async function commitModel(place){
@@ -2077,11 +2185,47 @@ async function commitModel(place){
    }
  }
  if(!ops.length){$('builder').close();return}
+ s.library.committing=true;
+ ++s.library.load;
+ s.library.loading=false;
  mb('save').disabled=mb('place').disabled=true;
- try{await perform('edit',ops,s.revision);$('builder').close();if(selectedId){select(selectedId);frame()}}
- catch(e){mb('note').textContent=e.message;mb('save').disabled=mb('place').disabled=false}
+ updateLibraryControls();
+ try{
+   await perform('edit',ops,s.revision);
+   if(isBuilderActive(s))$('builder').close();
+   if(selectedId){select(selectedId);frame()}
+ }catch(e){
+   if(!isBuilderActive(s))return;
+   s.library.committing=false;
+   mb('note').textContent=e.message;
+   mb('save').disabled=mb('place').disabled=false;
+   updateLibraryControls();
+ }
 }
-mb('family').onchange=e=>setFamily(e.target.value);
+mb('family').onchange=e=>{
+ mb('family').querySelector('option[value=":library"]')?.remove();
+ setFamily(e.target.value);
+};
+mb('library').ontoggle=()=>{
+ if(!studio||!isBuilderActive(studio)||!mb('library').open)return;
+ searchLibrary();
+};
+mb('library-search').oninput=()=>searchLibrary(160);
+mb('library-results').onchange=()=>{
+ ++studio.library.load;
+ studio.library.loading=false;
+ mb('library-status').textContent='';
+ updateLibraryControls();
+};
+mb('library-save').onclick=saveLibraryModel;
+mb('library-load').onclick=loadLibraryModel;
+mb('name').oninput=()=>{
+ if(!studio.library.loading)return;
+ ++studio.library.load;
+ studio.library.loading=false;
+ mb('library-status').textContent='The family ID changed. Select Load as new draft to try again.';
+ updateLibraryControls();
+};
 mb('part').onchange=e=>{studio.idx=+e.target.value;showPart()};
 mb('scope').onchange=showPart;
 mb('shape').onchange=e=>patchNode('shape',e.target.value);
@@ -2115,7 +2259,13 @@ mb('save').onclick=()=>commitModel(false);
 mb('place').onclick=()=>commitModel(true);
 mb('close').onclick=()=>$('builder').close();
 mb('edit').onclick=()=>run(()=>openBuilder(selected));
-$('builder').onclose=()=>{clearTimeout(studio.timer);releaseStudio(studio);studio=null};
+$('builder').onclose=()=>{
+ if(!studio||$('builder').open)return;
+ clearTimeout(studio.timer);
+ clearTimeout(studio.library.timer);
+ releaseStudio(studio);
+ studio=null;
+};
 
 // Timeline uses bounded Rust-evaluated pages. Keep the editable matrices intact.
 let motion=null;

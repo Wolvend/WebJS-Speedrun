@@ -3,3 +3,6 @@
 /projects/*.tmp
 /artifacts/
 /projects/*.lock
+
+*.sqlite3
+*.sqlite3-*

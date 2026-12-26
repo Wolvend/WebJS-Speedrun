@@ -199,3 +199,16 @@ The Rust generator traces a main route, steering toward low grades and gentle tu
 References for the independently implemented approach include [Martin Evans on road constraints](https://martindevans.me/game-development/2015/12/11/Procedural-Generation-For-Dummies-Roads/), [MapGenerator streamline integration](https://github.com/ProbableTrain/MapGenerator/blob/master/src/ts/impl/streamlines.ts) and [Red Blob Games on multiscale noise](https://www.redblobgames.com/maps/terrain-from-noise/).
 
 [Timeline, virtual MCP and Cut evidence](timeline/README.md)
+
+### Local model library
+
+Open Build → Model builder → Local model library. Give a family a name and space-separated tags, then save it. Search by name or tag prefixes, select a version and load it as an editable draft. Create and place writes an independent copy to the project. Library saves are separate from project undo. Only family definitions are stored, without placement or per-instance overrides. Saving identical content with the same name updates tags. A different definition under that name gets a separate key.
+
+The editor uses %LOCALAPPDATA%/WebJS-Speedrun/models.sqlite3 on Windows. Use --asset-db PATH to choose another file at startup. The bundled SQLite engine uses a prefix index, a 2 MiB page cache target and a single payload per unique definition. Import checks its full SHA-256 digest and model limits. Built-ins and project assemblies remain available without this file. Close the editor before copying the database for backup.
+
+Virtual MCP has no library by default. Add --asset-db PATH to the host launch arguments to opt in to a particular catalog. Every saved name, tag and family in that catalog is then available for discovery and import. Use a separate file for unrelated trust domains. MCP cannot write to the library or choose a database. The local editor can save explicitly. Import into an unused family ID and place in the same atomic maker_edit call. Use the revision from maker_catalog and replace KEY with the returned 24-character key.
+
+    maker_catalog {"saved":true,"query":"port hand","limit":3}
+    maker_edit {"base_revision":0,"ops":[{"op":"import_model","key":"KEY","id":"loader"},{"op":"add","object":{"id":"loader-1","prefab":"loader","position":[0,0,0]}}]}
+
+Run node tools/assets-smoke.cjs with SPEEDRUN_MAKER_BIN pointing to the build. For UI verification run node tools/assets-ui.cjs URL against a disposable --empty project with a separate disposable --asset-db.

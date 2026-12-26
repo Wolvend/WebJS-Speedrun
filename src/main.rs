@@ -7,6 +7,7 @@ use std::{
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 mod library;
+mod assets;
 mod mcp;
 mod vision;
 mod district;
@@ -187,6 +188,7 @@ struct AtRevision { base_revision: u64 }
 #[derive(Debug, Deserialize)]
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
+    ImportModel{id:String,key:String},
     DeriveModel{id:String,source:String,#[serde(default)] patches:builder::Overrides},
     Timeline{fps:Option<u8>,frames:Option<u32>,tracks:Option<BTreeMap<String,Option<speedrun_timeline::Track>>>},
     Key{id:String,frame:u32,value:V},
@@ -370,7 +372,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         }
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -413,7 +415,7 @@ fn limited_push<T>(history:&mut Vec<T>,item:T) {
     history.push(item);
 }
 
-struct State { project:Project, path:PathBuf, batches:Batches, undo:Vec<Project>, redo:Vec<Project>, last_delta:Option<(u64,Vec<u8>)> }
+struct State { assets:Option<assets::Store>, project:Project, path:PathBuf, batches:Batches, undo:Vec<Project>, redo:Vec<Project>, last_delta:Option<(u64,Vec<u8>)> }
 impl State {
     fn open(path:PathBuf,empty:bool)->Result<Self>{
         let mut project=if path.exists(){
@@ -426,7 +428,7 @@ impl State {
         library::validate_library(&project.assemblies)?;
         let batches=compile(&project.objects, None)?;
         if !path.exists(){save_project(&path,&project)?;}
-        Ok(Self{project,path,batches,undo:vec![],redo:vec![],last_delta:None})
+        Ok(Self{assets:None,project,path,batches,undo:vec![],redo:vec![],last_delta:None})
     }
     fn stats(&self)->Value {
         json!({"project":self.path.file_stem().and_then(|v|v.to_str()).unwrap_or("Scene"),"objects":self.project.objects.len(),
@@ -494,6 +496,10 @@ impl State {
         for op in e.ops {
             if matches!(&op,Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
+                Op::ImportModel{id,key}=>{
+                    if next.models.contains_key(&id){return Err("Choose a new family ID".into())}
+                    builder::define(&mut next,id,self.assets()?.load(&key)?)?;
+                }
                 Op::DeriveModel{id,source,patches}=>builder::derive(&mut next,id,source,patches)?,
                 Op::Timeline{fps,frames,tracks}=>{
                     if let Some(v)=fps{next.timeline.fps=v;}
@@ -590,6 +596,13 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
                 let samples=(start..start.saturating_add(48).min(t.frames)).map(|f|t.sample(f)).collect::<Result<Vec<_>>>();
                 match samples{Ok(rows)=>json_response(req,200,json!({"revision":state.project.revision,"fps":t.fps,"frames":t.frames,"start":start,"rows":rows})),Err(e)=>json_response(req,400,json!({"error":e}))}
             }
+            "/api/assets"|"/api/asset"=>{
+                let data=if url=="/api/asset"{
+                    state.assets().and_then(|db|db.load(&library::param(req.url(),"key"))).map(|d|json!({"definition":d}))
+                }else if let Some(db)=&state.assets{db.search(&library::param(req.url(),"q"),24)}
+                else{Ok(json!({"enabled":false,"matches":[]}))};
+                match data{Ok(v)=>json_response(req,200,v),Err(e)=>json_response(req,422,json!({"error":e}))}
+            }
             "/api/models"=>json_response(req,200,json!({"revision":state.project.revision,"models":state.project.models})),
             "/api/assembly"=>{
                 let id=library::param(req.url(),"id");
@@ -645,6 +658,11 @@ fn handle(mut req:Request,state:&mut State,host:&str) {
     if req.method()!=&Method::Post || request_header(&req,"x-speedrun-maker")!=Some("1") ||
         !request_header(&req,"content-type").is_some_and(|v|v.starts_with("application/json")){
         json_response(req,403,json!({"error":"Native edits require JSON and the maker header."}));return;
+    }
+    if url=="/api/assets"{
+        let result=body::<assets::Save>(&mut req).and_then(|save|state.assets.as_mut().ok_or("Library disabled")?.save(save));
+        match result{Ok(v)=>json_response(req,200,v),Err(e)=>json_response(req,422,json!({"error":e}))}
+        return;
     }
     if url=="/api/model-preview" {
         let result=body::<builder::Preview>(&mut req).and_then(builder::preview);
@@ -736,9 +754,11 @@ fn run()->Result<()> {
     let mut empty=false;
     let mut virtual_mcp=false;
     let mut project_set=false;
+    let mut asset_path=None;
     let mut path=PathBuf::from("projects/floodgate.json");
     while let Some(arg)=args.next(){
         match arg.as_str(){
+            "--asset-db"=>asset_path=Some(PathBuf::from(args.next().ok_or("Missing library path")?)),
             "--port"=>port=args.next().ok_or("Missing port")?.parse().map_err(|_|"Invalid port")?,
             "--project"=>{path=PathBuf::from(args.next().ok_or("Missing project path")?);project_set=true;}
             "--catalog-json"=>{
@@ -761,6 +781,10 @@ fn run()->Result<()> {
     let lock=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(lock_path).map_err(|e|e.to_string())?;
     lock.try_lock().map_err(|e|format!("Project already open or locked: {e}"))?;
     let mut state=State::open(path,empty)?;
+    if let Some(db)=asset_path{state.assets=Some(assets::Store::open(&db)?);}
+    else if !virtual_mcp && let Some(db)=assets::default_path(){
+        match assets::Store::open(&db){Ok(store)=>state.assets=Some(store),Err(e)=>eprintln!("Library disabled: {e}")}
+    }
     let server=Server::http(("127.0.0.1",port)).map_err(|e|e.to_string())?;
     let host=server.server_addr().to_ip().ok_or("Missing loopback address")?.to_string();
     if virtual_mcp {

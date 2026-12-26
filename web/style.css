@@ -140,5 +140,12 @@ h1,h2{font-size:15px}.library,.inspector{padding:12px;gap:8px}
 #builder #mb-color{width:46px;padding:2px}
 #builder #mb-level{vertical-align:middle}
 #builder #mb-min{width:54px}
+#mb-library{padding:9px 12px;border:1px solid #494859;border-radius:8px;background:#20232f}
+#mb-library summary{cursor:pointer;font-size:13px;font-weight:600}
+.mb-library-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:9px}
+#builder #mb-library-results{flex:1;min-width:min(180px,100%);max-width:100%}
+#builder #mb-library-search,#builder #mb-library-tags{flex:1;min-width:min(145px,100%);max-width:240px}
+#mb-library-status{color:#cdc9df;font-size:12px;margin-top:6px}
+#mb-library-status:empty{display:none}
 #builder #mb-view{display:block;height:auto;aspect-ratio:9/7} #builder #mb-level{display:inline-block;width:16px;height:16px} #builder .mb-main>div{min-width:0} #builder #mb-count{margin-left:auto}
 dialog#motion{position:fixed;inset:auto 0 58px;margin:auto;width:fit-content;max-width:95vw;padding:10px;border:1px solid #566471;border-radius:10px;background:#18212a;color:#edf4ff;z-index:80;font:12px system-ui}

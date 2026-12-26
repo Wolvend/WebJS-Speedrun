@@ -28,7 +28,7 @@ fn schema(properties:Value,required:&[&str])->Value {
 }
 
 fn tools()->Value{
-    let query=json!({"kits":{"type":"boolean","description":"Search built-in district kits. Pass returned kit: ID as stamp assembly."},"sheet":{"type":"boolean","description":"Show up to five models left to right in match order."},"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":24}});
+    let query=json!({"saved":{"type":"boolean","description":"Local library. Use import_model {key,id} before add."},"kits":{"type":"boolean","description":"Search built-in district kits. Pass returned kit: ID as stamp assembly."},"sheet":{"type":"boolean","description":"Show up to five models left to right in match order."},"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":24}});
     let inspect=json!({"track":{"type":"string","maxLength":64},"frame":{"type":"integer","minimum":0},"cut":{"type":"boolean"},"revision":{"type":"integer","minimum":0},"part":{"type":"string","maxLength":64},"help":{"enum":["edit","model","world","timeline"]},"model":{"type":"string","maxLength":64},"query":{"type":"string","maxLength":240},"limit":{"type":"integer","minimum":1,"maximum":48}});
     json!({"tools":[
         {"name":"maker_catalog","description":"Find a compact shortlist of prefabs and assemblies in this virtual scene.","inputSchema":schema(query,&[])},
@@ -65,10 +65,17 @@ fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
     match call.name.as_str(){
         "maker_catalog"=>{
             let mut args=call.arguments;
+            let saved=take_option::<bool>(&mut args,"saved")?.unwrap_or(false);
             let kits=take_option::<bool>(&mut args,"kits")?.unwrap_or(false);
             let sheet=take_option::<bool>(&mut args,"sheet")?.unwrap_or(false);
             let a=find_args(args)?;
             let limit=a.limit.unwrap_or(5).clamp(1,if sheet {5}else{24});
+            if saved{
+                if kits||sheet{return Err("Use saved alone with query and limit".into())}
+                let mut result=s.assets()?.search(&a.query,limit)?;
+                result["revision"]=json!(s.project.revision);
+                return Ok(result)
+            }
             let data=if kits {library::search_kits(&a.query,limit)}else{library::search(&s.project,&a.query,limit)};
             if sheet {vision::sheet(&s.project,data)}else{Ok(data)}
         }
