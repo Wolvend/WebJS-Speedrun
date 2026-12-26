@@ -39,7 +39,7 @@ For the implementation roadmap see [SPEEDRUN-BUILDER.md](SPEEDRUN-BUILDER.md). I
 
 ## Generate a region
 
-Open **Build → World generator**. Preview a seed before adding the region. Wildcard cycles through forest, woodland edge, village, city and megacity using the seed modulo five. Change the color seed independently to compare paint schemes with fixed geometry. The 156 base models include geology, working harbor, civic, street, transport and vegetation assets. Variations reuse cached geometry recipes.
+Open **Build → World generator**. Preview a seed before adding the region. Wildcard cycles through forest, woodland edge, village, city and megacity using the seed modulo five. Change the color seed independently to compare paint schemes with fixed geometry. The 167 base models include geology, working harbor, civic, street, transport and vegetation assets. Variations reuse cached geometry recipes.
 
 For virtual MCP world recipes, try `{"id":"edge","layout":"fringe","origin":[0,0,0],"cells":8,"spacing":15,"seed":41,"color_seed":68,"road_style":"main_road","curvature":0.52,"detailed":true}`. Street plans for fringe, city and megacity support auto, main_road, high_street, boulevard and highway. Curvature ranges from 0 to 1. Rust saves lane counts, interrupted marking intervals and crossing positions. The editor paints these onto the terrain. The bypass has no ramps or traffic simulation.
 
@@ -68,7 +68,7 @@ cargo build --release --locked
 .\target\release\speedrun-maker.exe --project projects\floodgate.json --port 8741
 ```
 
-Open the printed loopback URL. A new project starts with the canal layout. Add `--empty` when creating a blank project. Choose a prefab, click to place it, and adjust the result in Properties. [Model catalog](MODEL-CATALOG.md) lists all 104 placeable types.
+Open the printed loopback URL. A new project starts with the canal layout. Add `--empty` when creating a blank project. Choose a prefab, click to place it, and adjust the result in Properties. [Model catalog](MODEL-CATALOG.md) lists the original placeable types.
 
 | Shortcut | Action |
 | --- | --- |
@@ -240,4 +240,16 @@ Use the operations above in maker_edit or ask maker_inspect for help=build. Plan
 
 Select an object and press 5 to extend along any local face. The new piece inherits scale, sides align at the base, and the turn field counts quarter turns relative to the anchor. Omit piece to copy the selection. Snapping uses rotated local bounds. The editor rejects occupied bay origins, but does not perform arbitrary mesh collision tests. Connections place independent objects. Select them together to move a group.
 
-Auto picks a room from the bay type. Choose living, bedroom, office, lobby, utility, shop or exterior to override it. The seed and object ID determine the layout variant. Room furnishings are shared prefab parts and side openings align between bays. They are visual sets with open window frames, no automatic stairs, pathfinding or functional doors. Refit selected room changes a single bay. View inside moves the editor camera into it.
+Auto picks a room from the bay type. Choose living, bedroom, office, lobby, utility, shop or exterior to override it. The seed and object ID determine the layout variant. Room furnishings are shared prefab parts and side openings align between bays. They are visual sets with open window frames, no simulated navigation or functional doors. Refit selected room changes a single bay. View inside moves the editor camera into it.
+
+### Stair cores and room detail
+
+Enable Connect floors with stairs in Blocks, or pass "stairs":true in a build plan. This reserves one additional 4 m column to the right. Two flights of nine risers connect each pair of occupied floors. The upper landing stops at the last occupied floor, below a final roof row. Use consistent roof rows. A stair core requires at least two fitted levels. The switch is off by default for existing MCP requests.
+
+Auto and Eco hide the furniture batch of distant chunks at nominal 70 m and 32 m thresholds scaled by object size, with hysteresis. Walls and stairs remain. High keeps the furnishings. This saves submitted instances, not project storage or initial geometry generation. Timeline playback keeps room details visible. Use exterior-only buildings to omit interior generation entirely.
+
+### Ushbar Workbench
+
+The optional --ushbar flag adds POST /mcp at the editor's bound loopback address. Supply an explicit --project and a dedicated random USHBAR_MCP_SPEEDRUN value (32–128 base64url characters) through the launch environment. Configure the Workbench client with that environment-variable name and set USHBAR_MCP_SPEEDRUN_ENDPOINT to the exact local /mcp URL. Never put token values into a prompt or command line. Review operations in the host. Use --asset-db to opt into a model library. Stdio remains available with --mcp.
+
+For an isolated integration run, set USHBAR_SOURCE to a trusted Ushbar source checkout containing workbench_mcp_connections.py and SPEEDRUN_MAKER_BIN to the compiled Maker executable. Use Python with pywin32 on Windows. Run python tools/ushbar-smoke.py. Add --demo projects/arcade.json to retain a new scene after the smoke test. The test creates a temporary connection, previews, commits, refits and undoes the refit. No live desktop settings are changed.

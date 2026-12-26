@@ -9,3 +9,4 @@ Motion: maker_inspect {"track":"*"} then help=timeline as needed. Key endpoints 
 Saved families: maker_catalog {saved:true,query:"port hand",limit:3} returns small metadata rows if enabled. In maker_edit use {op:"import_model",key,id} once under a fresh ID then add or pattern. Reuse the project ID on later edits.
 Cheap procedural list: maker_catalog {stock:true,query:"shop",limit:3} → [key,min,max]. info:true for groups and part costs. import_model {key,id,detail:1,paint:{wall:"#96725a"}} caps retained parts. Reuse via pattern.
 Blocks: maker_inspect help=build. One op {op:"build",id:"shop",plan:"SES/WBW/RTR",seed:7} generates fitted bays. Use room:"exterior" for distant shells. Change one via {op:"furnish",id:"shop-1-1",room:"office"}.
+Use stairs:true on fitted multi-floor build plans. Reserve one extra 4 m column on the right. A final roof row has no stair section.

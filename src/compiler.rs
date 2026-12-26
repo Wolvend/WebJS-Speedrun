@@ -4,7 +4,7 @@ use std::{sync::Arc, thread};
 fn build(groups: &[(Chunk, Vec<&Object>)]) -> Result<Batches> {
     let mut out = Batches::new();
     for (chunk, objects) in groups {
-        let mut shapes: BTreeMap<&str, Vec<Instance>> = BTreeMap::new();
+        let mut shapes: BTreeMap<(&str,bool), Vec<Instance>> = BTreeMap::new();
         for &o in objects {
             let id: Arc<str> = Arc::from(o.id.as_str());
             if !o.heights.is_empty() {
@@ -32,11 +32,13 @@ fn build(groups: &[(Chunk, Vec<&Object>)]) -> Result<Batches> {
                 continue;
             }
             let (sin, cos) = o.yaw.to_radians().sin_cos();
-            let mut last = "";
+            let split=if o.variant.is_some(){interiors::shell_len(&o.prefab).unwrap_or(usize::MAX)}else{usize::MAX};
+            let mut last = ("",false);
             let mut instances = &mut Vec::new();
-            for p in builder::parts(o)? {
-                if last != p.shape {
-                    last = &p.shape;
+            for (index,p) in builder::parts(o)?.iter().enumerate() {
+                let bucket=(p.shape.as_str(),index>=split);
+                if last != bucket {
+                    last = bucket;
                     instances = shapes.entry(last).or_default();
                 }
                 let [x, y, z] = p.p.map(|q| q * o.scale);
@@ -51,7 +53,7 @@ fn build(groups: &[(Chunk, Vec<&Object>)]) -> Result<Batches> {
                 });
             }
         }
-        for (shape, instances) in shapes {
+        for ((shape, decor), instances) in shapes {
             let mut h = DefaultHasher::new();
             for i in &instances {
                 i.id.hash(&mut h);
@@ -61,7 +63,7 @@ fn build(groups: &[(Chunk, Vec<&Object>)]) -> Result<Batches> {
                 }
             }
             out.insert(
-                format!("{}/{}/{}", chunk.0, chunk.1, shape),
+                format!("{}/{}/{}{}", chunk.0, chunk.1, shape,if decor{"/decor"}else{""}),
                 Batch {
                     signature: format!("{:016x}", h.finish()),
                     shape: shape.into(),

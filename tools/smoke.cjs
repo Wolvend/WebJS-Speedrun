@@ -41,7 +41,7 @@ async function stop(child){
     server=await start(project);
     const startState=await maker.inspect({entry:server.url});
     const cat=await maker.catalog({entry:server.url});
-    assert.equal(cat.total,164);
+    assert.equal(cat.total,167);
     assert(startState.total>12);
     const {chromium}=browserModule();
     browser=await chromium.launch({

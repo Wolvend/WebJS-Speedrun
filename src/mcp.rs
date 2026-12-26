@@ -35,7 +35,7 @@ fn tools()->Value{
         {"name":"maker_inspect","description":"Read a bounded object list, or use model to fetch its definition (* lists project model IDs). Add part for a single node or part=* for IDs only.","inputSchema":schema(inspect,&[])},
         {"name":"maker_edit","description":"Atomic scene ops. Set dry_run to preview, view for image. add, set, pattern, transform, stamp, define_model, derive_model, edit_part, model_level, generate and more. Request maker_inspect help=edit, build, model, timeline or world for syntax.","inputSchema":schema(json!({"lighting":{"type":"boolean","description":"Optional depth-based contact shading. Defaults off."},"view":{"enum":["iso","top","front"]},"dry_run":{"type":"boolean"},"base_revision":{"type":"integer","minimum":0},"ops":{"type":"array","minItems":1,"maxItems":256,"items":{"type":"object"}}}),&["base_revision","ops"])},
         {"name":"maker_history","description":"Undo or redo a revision in this virtual scene.","inputSchema":schema(json!({"base_revision":{"type":"integer","minimum":0},"action":{"enum":["undo","redo"],"type":"string"}}),&["base_revision","action"])},
-        {"name":"maker_preview","description":"Set view to iso, front or top for a 320x208 construction image. Use id for one object or ids for a group. Set since only for identical framing to skip unchanged revisions.","inputSchema":schema(json!({"lighting":{"type":"boolean","description":"Optional depth-based contact shading. Defaults off."},"view":{"enum":["iso","front","top"]},"since":{"type":"integer","minimum":0},"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256,"uniqueItems":true},"id":{"type":"string","maxLength":64},"revision":{"type":"integer","minimum":0}}),&[])}
+        {"name":"maker_preview","description":"Set view to iso, front or top for a 320x208 construction image. Use id for one object or ids for a group. Set since only for identical framing to skip unchanged revisions.","inputSchema":schema(json!({"lighting":{"type":"boolean","description":"Optional depth-based contact shading. Defaults off."},"view":{"enum":["iso","front","top"]},"since":{"type":"integer","minimum":0},"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256,"description":"Distinct object IDs"},"id":{"type":"string","maxLength":64},"revision":{"type":"integer","minimum":0}}),&[])}
     ]})
 }
 fn compact(r:&Value)->Value{
@@ -106,7 +106,7 @@ fn dispatch(call:ToolCall,s:&mut State,host:&str)->Result<Value> {
             if let Some(topic)=help{
                 let text=match topic.as_str(){
                     "edit"=>"Set view to iso, top or front for an inline construction image. Apply a typed revision-pinned batch to this virtual scene. Use transform {ids OR prefix,offset:[x,y,z],yaw degrees,scale factor,pivot optional; defaults to mean position}, remember {id,name,ids} up to 64, stamp {id,assembly,position,count:[nx,nz],spacing:[dx,dz],yaw,scale}, add, set (variant 0..23), remove, duplicate, pattern, snap, import_assembly or clear.",
-                    "build"=>"build {id,target,piece?,face?:left|right|front|back|top|bottom,count?:1..256,gap?:meters,turn?:0..3}. Omit piece to copy target, or name prefab/family. Inherits yaw and scale, sides align bases. IDs id or id-0,... . To start use position and yaw instead of target. Or build {id,plan:SES/WBW/RTR,position?,yaw?} bottom first, / separates floors, IDs id-floor-column from zero. E entry S store W window B balcony G glass L louver T terrace R roof. Piece IDs bay-entry etc. Build accepts room and seed. furnish {id,room,seed?} changes one bay. room=auto|living|bedroom|office|shop|lobby|utility|exterior.",
+                    "build"=>"build {id,target,piece?,face?:left|right|front|back|top|bottom,count?:1..256,gap?:meters,turn?:0..3}. Omit piece to copy target, or name prefab/family. Inherits yaw and scale, sides align bases. IDs id or id-0,... . To start use position and yaw instead of target. Or build {id,plan:SES/WBW/RTR,position?,yaw?} bottom first, / separates floors, IDs id-floor-column from zero. E entry S store W window B balcony G glass L louver T terrace R roof. Piece IDs bay-entry etc. Build accepts room and seed. stairs:true adds a right stair core to multi-story fitted plans. furnish {id,room,seed?} changes one bay. room=auto|living|bedroom|office|shop|lobby|utility|exterior.",
                     "timeline"=>motion::HELP,
                     "model"=>"define_model {id,definition:{version:1,nodes:[{id,shape:box|sphere|cylinder|cone|torus,size:[x,y,z],color:#rrggbb,parent?,socket?:V,pivot?:V,offset?:V,rotation?:V,limits?:[V,V],to?:earlier node ID for auto-length Y strut,end?:V,keep_level?:bool,detail?:0..4}]}}. add_parts {model,nodes,count?,step?:V} appends a group, repeats along parent-local step (IDs a,a-1,...; internal links follow). Max 128 parts total. derive_model {id,source,patches?:{partID:patch}} forks a project model or built-in (p0,p1,...). Parents first. Socket and pivot use half extents. Use model ID as prefab with add or pattern. edit_part {model,part,instance?,patch:{size?,color?,rotation?,offset?},reset?:bool}, model_level {id,level:0..4}.",
                     "world"=>"Generate with {op:generate,id,layout:village|city|megacity|forest|scatter|fringe|wildcard|mountain|river|coast|port,origin:[x,y,z],seed:uint32,color_seed?:uint32,cells:1..48,density?:0.01..1,spacing?:1..100,biome?:auto|temperate|desert|alpine|snow|volcanic,snow_line?:0..1,greenery?:0..1,river_width?:meters,roundabout_chance?:0..1,roundabouts?:off|rare|one,parking?:auto|none|retail,profile?:alpine|ridge|canyon|mesa|glacial|gorge|caldera|spires,steepness?:0..1,azimuth?:0..360,rockiness?:0..1,roughness?:0..1,main_width?:3..24,curvature?:0..1,road_style?:auto|boulevard|main_road|high_street|highway,detailed?:bool,relief?:0..250,palette?:prefab IDs,heightmap?:flat square 2..65 heights in meters}. Wildcard cycles forest, fringe, village, city, megacity with seed modulo 5. Fringe blends woodland into streets and requires at least 5 cells and no palette. Set dry_run to preview without saving.",
@@ -202,7 +202,7 @@ fn text_result(r:Result<Value>)->Value{
 fn rpc_error(id:&Value,code:i32,message:&str)->Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
-fn respond(request:Value,state:&Arc<Mutex<State>>,host:&str)->Option<Value>{
+pub(super) fn respond(request:Value,state:&mut State,host:&str)->Option<Value>{
     let id=request.get("id")?.clone();
     if request["jsonrpc"]!="2.0" {return Some(rpc_error(&id,-32600,"Invalid JSON-RPC request."));}
     let result=match request["method"].as_str(){
@@ -215,10 +215,7 @@ fn respond(request:Value,state:&Arc<Mutex<State>>,host:&str)->Option<Value>{
         Some("tools/list")=>tools(),
         Some("tools/call")=>{
             let args=request["params"].clone();
-            text_result(parse(args).and_then(|call|{
-                let mut scene=state.lock().map_err(|_|"Scene lock unavailable.")?;
-                dispatch(call,&mut scene,host)
-            }))
+            text_result(parse(args).and_then(|call|dispatch(call,state,host)))
         }
         _=>return Some(rpc_error(&id,-32601,"Unsupported MCP method.")),
     };
@@ -235,7 +232,7 @@ pub(super) fn serve(state:Arc<Mutex<State>>,host:&str)->Result<()> {
         if n as u64>MAX_LINE{return Err("Virtual MCP message exceeds 1 MB.".into());}
         if line.iter().all(u8::is_ascii_whitespace) {continue;}
         let response=match serde_json::from_slice::<Value>(&line){
-            Ok(v)=>respond(v,&state,host),
+            Ok(v)=>respond(v,&mut *state.lock().map_err(|_|"Scene lock unavailable.")?,host),
             Err(_)=>Some(rpc_error(&Value::Null,-32700,"Invalid JSON.")),
         };
         if let Some(v)=response {

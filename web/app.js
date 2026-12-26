@@ -302,6 +302,14 @@ function adaptDetail(){
   const unitsPerPixel=2*Math.tan(camera.fov*degrees*.5)/Math.max(1,renderer.domElement.height);
   for(const mesh of meshes.values()){
     const sizes=mesh.userData.sizes;
+    const roomScale=mesh.userData.roomScale;
+    if(roomScale&&quality!=='high'&&!drag&&!handleDrag&&!motion){
+      const sphere=mesh.boundingSphere;
+      const distance=camera.position.distanceTo(sphere.center)-sphere.radius;
+      const threshold=(quality==='eco'?32:70)*roomScale;
+      mesh.userData.distant=distance>threshold*(mesh.userData.distant ? .92 : 1.08);
+      if(mesh.userData.distant){mesh.count=0;continue;}
+    }
     let lo=0,hi=sizes.length;
     if(quality==='eco' && !drag && !handleDrag){
       const sphere=mesh.boundingSphere;
@@ -341,6 +349,9 @@ function applyBatch(key,batch){
   dropBatch(key);
   const mesh=buildMesh(batch,standard);
   mesh.castShadow=mesh.receiveShadow=true;
+  if(key.endsWith('/decor')){
+    mesh.userData.roomScale=batch.instances.reduce((s,o)=>Math.max(s,objects[o.id]?.scale||1),0);
+  }
   root.add(mesh);meshes.set(key,mesh);
 }
 function buildMesh(batch,material,source=objects){
@@ -1397,7 +1408,12 @@ function blockOp(){
   const op={op:'build',id:unique('block'),room,seed},turn=+$('block-turn').value;
   if(join){op.target=selected;op.turn=turn}
   else{op.position=blockOrigin;op.yaw=turn*90}
-  if(plan)op.plan=$('block-plan').value.trim().toUpperCase();
+  if(plan){
+    op.plan=$('block-plan').value.trim().toUpperCase();
+    const floors=op.plan.split('/').filter(row=>row&&!/[RT]$/.test(row));
+    $('block-stairs').disabled=room==='exterior'||floors.length<2;
+    op.stairs=!$('block-stairs').disabled&&$('block-stairs').checked;
+  }
   else{
     if(piece.value)op.piece=piece.value;
     op.face=blockFace;op.count=$('block-count').valueAsNumber;op.gap=$('block-gap').valueAsNumber;

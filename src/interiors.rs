@@ -40,7 +40,26 @@ pub fn assign(o: &mut Object, room: Room, seed: u32) -> Result<()> {
     o.variant = Some(4 * pick + (((mix ^ (mix >> 8)).wrapping_mul(2654435761) >> 30) as u8));
     Ok(())
 }
+pub fn shell_len(id: &str) -> Option<usize> {
+    static CACHE: OnceLock<BTreeMap<String, usize>> = OnceLock::new();
+    if !blocks::habitable(id) {
+        return None;
+    }
+    CACHE
+        .get_or_init(|| {
+            catalog()
+                .iter()
+                .filter(|m| blocks::habitable(&m.id))
+                .map(|m| (m.id.clone(), layout(m, 0, false).parts.len()))
+                .collect()
+        })
+        .get(id)
+        .copied()
+}
 pub fn fit(base: &Prefab, index: u8) -> Prefab {
+    layout(base, index, true)
+}
+fn layout(base: &Prefab, index: u8, furnished: bool) -> Prefab {
     let mut model = base.clone();
     let balcony = base.id == "bay-balcony";
     let front = if balcony { 0.96 } else { 1.78 };
@@ -89,6 +108,9 @@ pub fn fit(base: &Prefab, index: u8) -> Prefab {
         for x in [-1.42, 1.42] {
             block(x, 1.48, front, 0.78, 2.6, 0.12, wood)
         }
+    }
+    if !furnished {
+        return model;
     }
     block(0., 3.035, -0.4, 1.45, 0.07, 0.33, "#ffe3a5");
     let shift = if index % 4 < 2 { -0.27 } else { 0.27 };

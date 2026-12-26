@@ -11,3 +11,7 @@ Provider APIs stay outside Maker. The native executable does not load provider c
 - Native tests reject shell and network-like tool arguments, arbitrary project paths, and invalid operations without changing the scene.
 - Browser smoke tests exercise a real edit, undo/redo, stale detection, persistence, and aligned camera guides.
 - The stdio integration check verifies initialization, declared tools, rejecting a tool outside the allowlist, applying a valid edit, and reading the same revision in the loopback viewport.
+
+### Optional Workbench transport
+
+Only --ushbar enables the HTTP MCP adapter. Its POST handler requires an exact loopback Host, no Origin, JSON and a dedicated bearer value. It shares the same typed dispatch and revision authority as stdio. The bearer covers MCP only. The editor UI retains its separate trusted-local-user boundary. Never expose the editor port through a public tunnel. Use a fresh dedicated value for each integration session. The Workbench smoke test uses a temporary local account directory and verifies missing credentials, bad credentials and browser-origin denial.

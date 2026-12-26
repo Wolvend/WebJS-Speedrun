@@ -10,6 +10,7 @@ mod library;
 mod assets;
 mod stock;
 mod blocks;
+mod stairs;
 mod interiors;
 mod mcp;
 mod vision;
@@ -85,6 +86,7 @@ fn catalog() -> &'static [Prefab] {
         models.extend(harbor::models());
         models.push(shore::apron());
         models.extend(blocks::models());
+        models.extend(stairs::models());
         models.push(world::terrain());
         models
     })
@@ -575,12 +577,27 @@ fn body<T:for<'a>Deserialize<'a>>(req:&mut Request)->Result<T>{
     serde_json::from_slice(&buf).map_err(|e|e.to_string())
 }
 use std::io::Read;
-fn handle(mut req:Request,state:&mut State,host:&str) {
+fn handle(mut req:Request,state:&mut State,host:&str,ushbar:Option<&str>) {
     let origin=format!("http://{host}");
     if request_header(&req,"host")!=Some(host) || request_header(&req,"origin").is_some_and(|v|v!=origin) {
         json_response(req,403,json!({"error":"Use the bound loopback address."}));return;
     }
     let url=req.url().split('?').next().unwrap_or("").to_string();
+    if url=="/mcp" && let Some(auth)=ushbar {
+        if req.method()!=&Method::Post || request_header(&req,"origin").is_some() ||
+            request_header(&req,"authorization")!=Some(auth) ||
+            !request_header(&req,"content-type").is_some_and(|v|v.split(';').next()==Some("application/json")){
+            json_response(req,403,json!({"error":"Local MCP authorization required"}));return;
+        }
+        match body::<Value>(&mut req){
+            Ok(v) if v.is_object()=>match mcp::respond(v,state,host){
+                Some(reply)=>json_response(req,200,reply),
+                None=>respond(req,202,"application/json",vec![])
+            },
+            _=>json_response(req,400,json!({"error":"Invalid MCP request"}))
+        }
+        return;
+    }
     if req.method()==&Method::Get{
         let asset:Option<(&str,&[u8])>=match url.as_str(){
             "/"=>Some(("text/html; charset=utf-8",include_bytes!("../web/index.html"))),
@@ -774,6 +791,7 @@ fn run()->Result<()> {
     let mut port=0u16;
     let mut empty=false;
     let mut virtual_mcp=false;
+    let mut ushbar=None;
     let mut project_set=false;
     let mut asset_path=None;
     let mut path=PathBuf::from("projects/floodgate.json");
@@ -792,10 +810,15 @@ fn run()->Result<()> {
             "--benchmark"=>return benchmark(),
             "--empty"=>empty=true,
             "--mcp"=>virtual_mcp=true,
+            "--ushbar"=>{
+                let key=std::env::var("USHBAR_MCP_SPEEDRUN").map_err(|_|"Missing USHBAR_MCP_SPEEDRUN")?;
+                if !(32..=128).contains(&key.len())||!key.bytes().all(|v|v.is_ascii_alphanumeric()||v==b'-'||v==b'_'){return Err("Expected a dedicated random base64url token".into())}
+                ushbar=Some(format!("Bearer {key}"));
+            },
             _=>return Err(format!("Unknown option {arg}")),
         }
     }
-    if virtual_mcp&&!project_set{return Err("Virtual MCP requires an explicitly pinned --project path.".into());}
+    if (virtual_mcp||ushbar.is_some())&&!project_set{return Err("Virtual MCP requires an explicitly pinned --project path.".into());}
     if let Some(parent)=path.parent().filter(|p|!p.as_os_str().is_empty()){fs::create_dir_all(parent).map_err(|e|e.to_string())?;}
     let filename=path.file_name().and_then(|x|x.to_str()).ok_or("Expected a project file path")?;
     let lock_path=path.with_file_name(format!("{filename}.lock"));
@@ -803,7 +826,7 @@ fn run()->Result<()> {
     lock.try_lock().map_err(|e|format!("Project already open or locked: {e}"))?;
     let mut state=State::open(path,empty)?;
     if let Some(db)=asset_path{state.assets=Some(assets::Store::open(&db)?);}
-    else if !virtual_mcp && let Some(db)=assets::default_path(){
+    else if !virtual_mcp && ushbar.is_none() && let Some(db)=assets::default_path(){
         match assets::Store::open(&db){Ok(store)=>state.assets=Some(store),Err(e)=>eprintln!("Library disabled: {e}")}
     }
     let server=Server::http(("127.0.0.1",port)).map_err(|e|e.to_string())?;
@@ -815,7 +838,7 @@ fn run()->Result<()> {
         let address=host.clone();
         std::thread::spawn(move||{
             for req in server.incoming_requests(){
-                if let Ok(mut state)=browser.lock(){handle(req,&mut state,&address);}
+                if let Ok(mut state)=browser.lock(){handle(req,&mut state,&address,ushbar.as_deref());}
             }
         });
         eprintln!("Speedrun Maker virtual scene http://{host}");
@@ -823,7 +846,7 @@ fn run()->Result<()> {
     } else {
         println!("Speedrun Maker http://{host}");
         io::stdout().flush().map_err(|e|e.to_string())?;
-        for req in server.incoming_requests(){handle(req,&mut state,&host);}
+        for req in server.incoming_requests(){handle(req,&mut state,&host,ushbar.as_deref());}
         Ok(())
     }
 }
@@ -836,7 +859,7 @@ mod tests{
     use super::*;
     #[test] fn all_prefabs_valid(){
         let mut ids=std::collections::BTreeSet::new();
-        assert_eq!(catalog().len(),164);
+        assert_eq!(catalog().len(),167);
         for (id,kit) in library::kits(){
             assert!(!kit.members.is_empty());
             let mut project=Project::empty();

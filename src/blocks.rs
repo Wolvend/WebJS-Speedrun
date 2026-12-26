@@ -126,6 +126,8 @@ pub struct Build {
     face: Option<Face>,
     piece: Option<String>,
     plan: Option<String>,
+    #[serde(default)]
+    stairs: bool,
     count: Option<usize>,
     turn: Option<u8>,
     room: Option<interiors::Room>,
@@ -191,17 +193,21 @@ pub fn build(p: &mut Project, b: Build) -> Result<()> {
     let turn = 90. * f32::from(b.turn.unwrap_or(0));
     let origin = b.position.unwrap_or_default();
     let (axis, positive) = b.face.unwrap_or(Face::Right).axis();
+    if b.stairs && (b.plan.is_none() || matches!(b.room, Some(interiors::Room::Exterior))) {
+        return Err("Stairs require a fitted building plan".into());
+    }
+    let modular = |o: &Object| o.prefab.starts_with("bay-") || o.prefab.starts_with("core-");
     let mut occupied: BTreeSet<_> = p
         .objects
         .values()
-        .filter(|o| o.prefab.starts_with("bay-"))
+        .filter(|o| modular(o))
         .map(|o| cell(o.position))
         .collect();
     let mut add = |mut o: Object| -> Result<()> {
         if !valid_id(&o.id) {
             return Err("Use a shorter block prefix".into());
         }
-        if o.prefab.starts_with("bay-") && !occupied.insert(cell(o.position)) {
+        if modular(&o) && !occupied.insert(cell(o.position)) {
             return Err("That bay position is occupied".into());
         }
         if habitable(&o.prefab) && (b.room.is_some() || o.variant.is_none()) {
@@ -225,7 +231,29 @@ pub fn build(p: &mut Project, b: Build) -> Result<()> {
         if !(1..=32).contains(&width) || rows.len() > 32 {
             return Err("Use a plan up to 32 by 32".into());
         }
+        let stories =
+            rows.len() - usize::from(rows.last().is_some_and(|r| r.ends_with(['R', 'T'])));
+        if b.stairs && stories < 2 {
+            return Err("Use at least two occupied floors for stairs".into());
+        }
         for (floor, row) in rows.iter().enumerate() {
+            if b.stairs && floor < stories {
+                let core = if floor == 0 {
+                    "core-base"
+                } else if floor + 1 == stories {
+                    "core-landing"
+                } else {
+                    "core-flight"
+                };
+                let delta = rotate_y([width as f32 * 4., floor as f32 * 3.2, 0.], yaw);
+                let mut o = Object::new(
+                    &format!("{}-stair-{floor}", b.id),
+                    core,
+                    std::array::from_fn(|i| origin[i] + delta[i]),
+                );
+                o.yaw = yaw;
+                add(o)?;
+            }
             if row.len() != width {
                 return Err("Keep each floor the same width".into());
             }
