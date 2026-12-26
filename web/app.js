@@ -1077,7 +1077,7 @@ canvas.addEventListener('pointerup',e=>{
   }
   if(!click)return;
   const at=ground(e);
-  if(tool==='blocks'&&['row','plan'].includes($('block-mode').value)&&at){
+  if(tool==='blocks'&&['row','plan','wildcard'].includes($('block-mode').value)&&at){
     blockOrigin=at.toArray();previewDraft();return;
   }
   if(tool==='stamp'&&at){
@@ -1391,11 +1391,17 @@ for(const face of ['left','top','right','front','bottom','back']){
   $('block-faces').append(b);
 }
 $('block-preset').addEventListener('input',()=>{$('block-plan').value=blockPlans[$('block-preset').selectedIndex]});
+$('roll-mass').onclick=()=>{
+  $('block-seed').value=crypto.getRandomValues(new Uint32Array(1))[0];
+  previewDraft();
+};
 function blockOp(){
   const mode=$('block-mode').value,plan=mode==='plan',join=mode==='join';
-  const refit=mode==='refit';
+  const refit=mode==='refit',wild=mode==='wildcard';
+  $('architecture').hidden=!wild;
+  $('density-label').textContent=$('mass-density').value+'%';
   $('block-rotation').hidden=refit;
-  $('block-plan-fields').hidden=!plan;$('block-parts').hidden=plan||refit;
+  $('block-plan-fields').hidden=!plan;$('block-parts').hidden=plan||refit||wild;
   $('block-origin').hidden=join||refit;
   $('source').textContent=join||refit?'From '+selected:'Start at '+blockOrigin.map(n=>+n.toFixed(2)).join(', ');
   for(const b of $('block-faces').children)b.setAttribute('aria-pressed',String(b.textContent===blockFace));
@@ -1406,6 +1412,8 @@ function blockOp(){
   const room=$('block-room').value,seed=$('block-seed').valueAsNumber;
   if(refit)return {op:'furnish',id:selected,room,seed};
   const op={op:'build',id:unique('block'),room,seed},turn=+$('block-turn').value;
+  $('block-room').disabled=wild&&$('mass').value==='ribbon';
+  if(wild)return {...op,op:'skyline',style:$('mass').value,density:+$('mass-density').value/100,position:blockOrigin,yaw:turn*90};
   if(join){op.target=selected;op.turn=turn}
   else{op.position=blockOrigin;op.yaw=turn*90}
   if(plan){
@@ -1508,7 +1516,18 @@ function previewDraft(){
     try{
       const result=await api('/api/draft',edit);
       if(version!==draftVersion)return;
-      for(const batch of Object.values(result.batches))previewGroup.add(buildMesh(batch,previewMaterial));
+      const wild=ops[0].op==='skyline';
+      for(const batch of Object.values(result.batches))previewGroup.add(buildMesh(batch,wild?standard:previewMaterial,result.sources));
+      if(wild){
+        const box=new THREE.Box3().setFromObject(previewGroup);
+        box.getCenter(target);
+        const dir=new THREE.Vector3(.45,.48,1).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),ops[0].yaw*Math.PI/180);
+        const span=Math.max(...box.getSize(new THREE.Vector3()).toArray());
+        const panel=Math.min(.38,$('draft').getBoundingClientRect().right/innerWidth);
+        const distance=span*Math.max(1.6,1.28/(camera.aspect*(1-panel)*2*Math.tan(camera.fov*Math.PI/360)));
+        target.addScaledVector(new THREE.Vector3().crossVectors(dir,camera.up).normalize(),distance*camera.aspect*Math.tan(camera.fov*Math.PI/360)*panel);
+        camera.position.copy(target).addScaledVector(dir,distance);
+      }
       draftEdit=edit;
       $('commit-draft').disabled=false;
       status.textContent=result.objects+' changed · '+result.parts+' parts';

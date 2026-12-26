@@ -10,6 +10,8 @@ mod library;
 mod assets;
 mod stock;
 mod blocks;
+mod skyline;
+mod ribbon;
 mod stairs;
 mod interiors;
 mod mcp;
@@ -203,6 +205,7 @@ enum Op {
     EditPart{model:String,part:String,instance:Option<String>,#[serde(default)] patch:builder::Patch,#[serde(default)] reset:bool},
     ModelLevel{id:String,level:u8},
     Build(blocks::Build),
+    Skyline(skyline::Recipe),
     Furnish{id:String,room:interiors::Room,#[serde(default)]seed:u32},
     Generate(world::Recipe),
     Transform {
@@ -385,7 +388,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         }
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::Skyline(_)|Op::Build(_)|Op::Timeline{..}|Op::Key{..}|Op::AddParts{..}|Op::ImportModel{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -507,8 +510,9 @@ impl State {
         if e.ops.is_empty()||e.ops.len()>256{return Err("Use 1 to 256 ops per batch".into());}
         let mut next=self.project.clone();
         for op in e.ops {
-            if matches!(&op,Op::Build(_)|Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
+            if matches!(&op,Op::Skyline(_)|Op::Build(_)|Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
+                Op::Skyline(r)=>skyline::build(&mut next,r)?,
                 Op::Build(b)=>blocks::build(&mut next,b)?,
                 Op::ImportModel{id,key,detail,scale,paint}=>{
                     if next.models.contains_key(&id){return Err("Choose a new family ID".into())}
