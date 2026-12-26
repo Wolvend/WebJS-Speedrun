@@ -186,6 +186,7 @@ struct AtRevision { base_revision: u64 }
 #[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
 enum Op {
     DeriveModel{id:String,source:String,#[serde(default)] patches:builder::Overrides},
+    AddParts{model:String,nodes:Vec<builder::Node>,count:Option<u8>,step:Option<V>},
     DefineModel{id:String,definition:builder::Definition},
     EditPart{model:String,part:String,instance:Option<String>,#[serde(default)] patch:builder::Patch,#[serde(default)] reset:bool},
     ModelLevel{id:String,level:u8},
@@ -365,7 +366,7 @@ fn apply(objects:&mut Objects, op:Op)->Result<()> {
         }
         Op::Generate(recipe)=>world::generate(objects,recipe)?,
         Op::Clear=>objects.clear(),
-        Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
+        Op::AddParts{..}|Op::DeriveModel{..}|Op::DefineModel{..}|Op::EditPart{..}|Op::ModelLevel{..}|Op::Remember{..} | Op::ImportAssembly{..} | Op::Stamp{..} => return Err("Operation needs a project transaction.".into()),
     }
     Ok(())
 }
@@ -490,6 +491,7 @@ impl State {
             if matches!(&op,Op::Snap{..}|Op::Transform{..}|Op::Remember{..}|Op::Generate(_)){builder::hydrate(&mut next)?;}
             match op {
                 Op::DeriveModel{id,source,patches}=>builder::derive(&mut next,id,source,patches)?,
+                Op::AddParts{model,nodes,count,step}=>builder::append(&mut next,model,nodes,count.unwrap_or(1),step)?,
                 Op::DefineModel{id,definition}=>builder::define(&mut next,id,definition)?,
                 Op::EditPart{model,part,instance,patch,reset}=>builder::edit(&mut next,model,part,instance,patch,reset)?,
                 Op::ModelLevel{id,level}=>{let o=find_mut(&mut next.objects,&id)?;o.level=Some(level);o.resolved=None;},

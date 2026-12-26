@@ -109,3 +109,31 @@ fn span_tracks_both_sockets() {
         }
     }
 }
+
+#[test]
+fn repeat_group() {
+    let path = std::env::temp_dir().join(format!("repeat-{}.json", std::process::id()));
+    let s = State::open(path, true).unwrap();
+    let mut f = fixture();
+    let nodes = f["definition"]["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .split_off(1);
+    let mut a = json!({"op":"add_parts","model":"rig","nodes":nodes,"count":60,"step":[0,0,1]});
+    let p = s.prepare(edit(0, json!([f, a]))).unwrap();
+    let d = &p.models["rig"];
+    assert_eq!(d.nodes[120].parent.as_deref(), Some("arm-59"));
+    let parts = resolve(d, &Overrides::new(), 4).unwrap();
+    for i in 0..60 {
+        for j in [1, 2] {
+            let mut expected = parts[j].p;
+            expected[2] += i as f32;
+            assert_eq!(parts[i * 2 + j].p, expected);
+        }
+    }
+    for count in [0, 64, 255] {
+        a["count"] = json!(count);
+        assert!(s.prepare(edit(0, json!([f, a]))).is_err());
+    }
+    assert!(s.project.models.is_empty());
+}

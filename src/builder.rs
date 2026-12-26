@@ -389,3 +389,53 @@ pub fn inspect(def: &Definition, key: &str, revision: u64) -> Result<Value> {
     }
     Ok(data)
 }
+
+pub fn append(
+    p: &mut Project,
+    model: String,
+    nodes: Vec<Node>,
+    count: u8,
+    step: Option<V>,
+) -> Result<()> {
+    let mut def = (**p.models.get(&model).ok_or("Unknown model")?).clone();
+    if nodes.is_empty() || count == 0 || nodes.len() > (128 - def.nodes.len()) / usize::from(count)
+    {
+        return Err("Use at least one part and stay within 128 total".into());
+    }
+    let delta = step.unwrap_or_default();
+    if count > 1 && delta == [0.; 3] {
+        return Err("Repeated parts need a nonzero step".into());
+    }
+    let ids: std::collections::BTreeSet<_> = nodes.iter().map(|n| n.id.as_str()).collect();
+    if ids.len() != nodes.len()
+        || nodes
+            .iter()
+            .any(|n| !valid_id(&n.id) || def.nodes.iter().any(|old| old.id == n.id))
+    {
+        return Err("Use unique new part IDs".into());
+    }
+    for i in 0..count {
+        let name = |id: &str| {
+            if i == 0 {
+                id.to_owned()
+            } else {
+                format!("{id}-{i}")
+            }
+        };
+        for mut n in nodes.iter().cloned() {
+            n.id = name(&n.id);
+            if let Some(parent) = n.parent.as_mut().filter(|id| ids.contains(id.as_str())) {
+                *parent = name(parent);
+            } else {
+                for (v, d) in n.offset.iter_mut().zip(delta) {
+                    *v += d * f32::from(i);
+                }
+            }
+            if let Some(target) = n.to.as_mut().filter(|id| ids.contains(id.as_str())) {
+                *target = name(target);
+            }
+            def.nodes.push(n);
+        }
+    }
+    define(p, model, def)
+}
